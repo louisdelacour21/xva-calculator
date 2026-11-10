@@ -98,6 +98,7 @@ def sample_portfolios(h: float, P) -> dict:
 
 def pit(P0, P1, h: float, sigma: float, a: float = 0.03, n: int = 2_000, seed: int = 0) -> dict:
     """PIT of each test portfolio: share of simulated V (HW1F, curve P0, horizon h) below the realised V (P1)."""
+    h = round(h, 12)  # swap() rounds its dates the same way: the trades start exactly at h, not just before
     m = HW1F(a, sigma, P0)
     x = m.simulate([h], n, seed=seed)["x"][:, 0]
     out = {}

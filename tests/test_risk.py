@@ -106,3 +106,9 @@ def test_capital_profile_runs_off_with_the_trades():
     ead = sa_ccr(tr, 1e5)["EAD"]
     assert K[0] == pytest.approx(0.08 * ead + ba_cva_reduced([scva(0.03, [(5.0, ead)])]))
     assert K[1] < K[0] and K[2] == 0
+
+
+def test_sa_ccr_margin_period_floored_at_ten_days():
+    tr = [swap("A", "irs", 1, 10e6, 0.025, 0.0, 5)]
+    csa = {"H_C": 0.0, "H_B": 0.0, "MTA": 0.0, "mpor_days": 10}
+    assert sa_ccr(tr, 0.0, csa | {"mpor_days": 0})["EAD"] == pytest.approx(sa_ccr(tr, 0.0, csa)["EAD"])  # CRE52.50

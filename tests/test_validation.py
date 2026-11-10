@@ -29,3 +29,8 @@ def test_square_root_n_convergence():
     tr = [swap("P", "irs", 1, 10e6, 0.025, 0.0, 10)]
     df, slope = convergence(tr, HW1F(0.03, 0.008, MKT.estr), MKT, load_credit(P=MKT.estr), (1_000, 4_000, 16_000))
     assert abs(slope + 0.5) < 0.1 and (df["antithetic gain"] > 1).all()
+
+
+def test_pit_runs_when_the_horizon_does_not_round_down():
+    """31/365 rounds below itself at 12 decimals: the swap must still start at the valuation date."""
+    assert set(pit(MKT.estr, MKT.estr, 31 / 365, 0.008, n=100)) == {"payer 5Y", "receiver 10Y", "steepener 2Y/10Y"}

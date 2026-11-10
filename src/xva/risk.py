@@ -113,7 +113,8 @@ def sa_ccr(trades, V0: float, csa: dict | None = None) -> dict:
         return r
     hc, hb = csa["H_C"] + csa["MTA"], csa["H_B"] + csa["MTA"]
     C = max(V0 - hc, 0) - max(-V0 - hb, 0) + ia  # variation margin held today plus NICA
-    D, a = addon(lambda tr: 1.5 * np.sqrt(csa["mpor_days"] / 250))  # margined MF (CRE52.52)
+    # margined MF (CRE52.52), margin period floored at 10 business days whatever the CSA says (CRE52.50)
+    D, a = addon(lambda tr: 1.5 * np.sqrt(max(csa["mpor_days"], 10) / 250))
     rc = max(V0 - C, csa["H_C"] + csa["MTA"] - ia, 0.0)  # CRE52.18
     e_m, mult = ead(rc, C, a)
     return r | {"D": D, "add-on": a, "RC": rc, "multiplier": mult, "EAD": min(e_m, e_nm)}  # cap CRE52.2
@@ -128,7 +129,7 @@ RW_MAR50 = {("sovereign", "IG"): 0.005, ("sovereign", "HY"): 0.02, ("financial",
 
 
 def effective_maturity(trades) -> float:
-    # shortcut: notional-weighted residual maturity, floor 1 year, instead of the cash-flow duration (CRE32.47)
+    # notional-weighted residual maturity of the netting set, floor 1 year, no five-year cap (MAR50.15, CRE32)
     return max(1.0, sum(tr.nominal * tr.maturity for tr in trades) / sum(tr.nominal for tr in trades))
 
 

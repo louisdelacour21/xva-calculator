@@ -44,16 +44,15 @@ def exposure(V, D, t, base, V0: float, csa: dict | None = None, pfe_level: float
         C, C0 = C + ia, max(V0 - hc, 0) - max(-V0 - hb, 0) + ia
     m = np.zeros(len(base)) if im is None else np.asarray(im)
     E, N = np.maximum(Vb - C - m, 0), np.maximum(C - Vb - m, 0)
-    n = len(V)
     ee = E.mean(0)
     dt = np.diff(base, prepend=0.0)
     one_year = base <= min(1.0, base[-1]) + 1e-12
-    eee = np.maximum.accumulate(ee)
+    e0 = max(V0 - C0 - m[0], 0.0)  # the margin of the first date stands in for today's
+    eee = np.maximum.accumulate(np.r_[e0, ee])[1:]  # effective EE never falls below today's exposure (CRE53)
     return {
         "t": base, "EE": ee, "NEE": N.mean(0), "PFE": np.quantile(E, pfe_level, axis=0),
-        "EE*": (Db * E).mean(0), "SE_EE*": (Db * E).std(0) / np.sqrt(n),
-        "NEE*": (Db * N).mean(0), "SE_NEE*": (Db * N).std(0) / np.sqrt(n),
+        "EE*": (Db * E).mean(0), "NEE*": (Db * N).mean(0),
         "EEPE": float(np.sum(eee[one_year] * dt[one_year]) / np.sum(dt[one_year])),
         "E": E, "N": N, "D": Db,  # kept for incremental CVA and allocation (step 4)
-        "E0": max(V0 - C0 - m[0], 0.0), "N0": max(C0 - V0 - m[0], 0.0),  # the margin of the first date stands in for today's
+        "E0": e0, "N0": max(C0 - V0 - m[0], 0.0),
     }

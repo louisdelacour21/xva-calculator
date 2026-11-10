@@ -111,3 +111,10 @@ def test_initial_margin_reduces_both_exposures(state):
     assert np.array_equal(none["EE"], zero["EE"]) and np.array_equal(none["NEE"], zero["NEE"])
     assert held["EE"].sum() < none["EE"].sum() and held["NEE"].sum() < none["NEE"].sum()
     assert held["E0"] == max(V0.sum() - 0.05, 0.0) and held["N0"] == max(-V0.sum() - 0.05, 0.0)
+
+
+def test_eepe_starts_from_today_s_exposure():
+    """Effective EE is non-decreasing from the current exposure (CRE53): EE falling from 100 to 50 keeps 100."""
+    t = np.array([0.5, 1.0])
+    m = exposure(np.full((4, 2), 50.0), np.ones((4, 2)), t, t, V0=100.0)
+    assert m["EEPE"] == pytest.approx(100.0)

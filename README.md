@@ -63,8 +63,8 @@ book, clone the repository and run it on your machine. `XVA_MAX_MB` raises the m
 
 ![Pre-trade](report/figures/pre_trade.gif)
 
-Validation report: [`report/validation.pdf`](report/validation.pdf) (self-review, limitations, recommendations;
-independent review still to do).
+Validation report: [`report/validation.pdf`](report/validation.pdf) (self-review, limitations, recommendations).
+AI-assisted review of the maths and market conventions: [`REVIEW.md`](REVIEW.md). No independent human review yet.
 
 ## Curves and the project 09 plug-in (`src/xva/market.py`)
 
@@ -92,7 +92,8 @@ A `Market` object carries two curves, `estr` (discounting) and `euribor6m` (proj
   in the ECB 1, 5 and 10-year spot rates (one year of history, `market/ecb/`).
 
 First figures (flat curves, synthetic vols): σ(Q) = 0.84%, max vol error 3.6 bp;
-σ(P) = 0.58%, i.e. **-31%**: a CVA calibrated on history would be understated by about as much.
+σ(P) = 0.58%, i.e. **-31%**; the CVA calibrated on history is 23.5% lower (study below). The swaption vols are
+synthetic, so the size of this gap illustrates the method; it is not a measured implied vol premium.
 
 ## Products (`src/xva/products.py`)
 
@@ -103,6 +104,9 @@ First figures (flat curves, synthetic vols): σ(Q) = 0.84%, max vol error 3.6 bp
 - `cube_mtm`: MtM cube paths × dates × trades, kept for incremental CVA.
 - Fix to the project sheet: the running €STR leg is worth `exp(∫_s^t r) − P(t, e)`, not `exp(∫r)·P(t, e) − P(t, e)`
   (error caught by the martingale test).
+- Day counts: every accrual is in ACT/365F years (market: ACT/360 on €STR OIS, 30/360 on the IRS fixed leg, ACT/360
+  on CDS premiums). A market rate typed as the fixed rate is read 1.4% (relative) too high; trades struck at the
+  model's par rate are not affected. To be lifted with the TARGET2 schedules.
 - Seasoned trades: the coupon running at the valuation date comes from `last_fixing_pct` (the EURIBOR fixing, or the
   annualised €STR accrued so far), then the remaining cash flows are valued as usual.
 
@@ -241,8 +245,9 @@ at the fixed coupon dates, below the standard error (0.87 bp).
 | a = 0.01 / 0.05 (σ recalibrated) | 0.76% / 0.92% | 649.8 / 655.9 k€ | −0.5% / +0.4% |
 | Spreads ±25% | 0.84% | 800.8 / 499.3 k€ | +22.6% / −23.5% |
 
-A CVA computed under P would be a quarter lower: the implied vol premium weighs as much as a 25% shock
-to spreads. Mean reversion matters little once σ is recalibrated on the same swaptions.
+A CVA computed with the historical σ would be a quarter lower: with these (synthetic) vols, the gap between implied
+and realised volatility weighs as much as a 25% shock to spreads. Volatility is the same under P and Q; the gap is
+implied against realised, and its size follows from the vol level chosen in `market/swaption_vols.yaml`. Mean reversion matters little once σ is recalibrated on the same swaptions.
 
 **Point-in-time backtest of exposures under P**: daily ECB AAA curves 2004-2026 (5,665 days, free ECB
 API). At each date, σ(P) calibrated on the previous year (no look-ahead), distribution of the value
@@ -259,8 +264,12 @@ Three netting sets starting at the horizon: 5-year payer, 10-year receiver, stee
 ![PIT](report/figures/backtest_pit.png)
 
 Reading: on directional positions, PITs pile up at both ends (at 1 month, 6 to 10% of
-realisations below the 2.5% quantile instead of 2.5%): historical tails are fatter than the
-HW1F Gaussian and σ(P) on a rolling year reacts late to regime changes (2008, 2022).
+realisations below the 2.5% quantile instead of 2.5%). The normal scores of the PITs have a standard deviation of
+1.28 (payer 5Y) and 1.45 (receiver 10Y) instead of 1: realised dispersion is 30 to 45% above the model's, because
+σ(P) on a rolling year reacts late to regime changes (2008, 2022). Once centred and rescaled, the scores pass KS
+(p 0.67 and 0.25) with an excess kurtosis near zero: the test shows an understated dispersion, not fatter tails
+as such. The simulation uses the forward curve as drift while realisations are under P, so the PIT tests drift and
+volatility together; the mean score is small here (−0.12 and +0.12).
 On the steepener, almost all realisations fall outside the simulated distribution: with a single factor,
 2-year and 10-year rates move together and the model sees almost no risk on a DV01-neutral position.
 This is the known limit of HW1F; a portfolio exposed to the slope would need a two-factor model.

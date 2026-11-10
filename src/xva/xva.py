@@ -1,10 +1,11 @@
 """Credit (survival bootstrapped on CDS spreads) and CVA, DVA, FCA, FBA adjustments; incremental and allocation.
 
 CVA = (1-R_C) Σ EE*(t̄_i)·[S_C(t_{i-1}) - S_C(t_i)]·S_B(t_i)      DVA: symmetric with NEE*, S_B, R_B
-FCA = Σ ℓ_i·EE*(t̄_i)·S_C·S_B·Δt_i   FBA = Σ ℓ_i·NEE*(t̄_i)·S_C·S_B·Δt_i,   ℓ = max(s_F - (1-R_B)·λ_B, 0)
+FCA = Σ s_F·EE*(t̄_i)·S_C·S_B·Δt_i   FBA = Σ ℓ_i·NEE*(t̄_i)·S_C·S_B·Δt_i,   ℓ = max(s_F - (1-R_B)·λ_B, 0)
+The cost is paid at the full funding spread s_F; only the benefit is net of own credit, which DVA already holds.
 EE*(t̄_i) = mean of the two ends of the interval (trapezoid), on the base grid, with E(0) at t = 0.
 Adjusted value = V - CVA + DVA - FCA + FBA.
-MVA = Σ ℓ_i·S_C·S_B·Δt_i·P(0,t̄_i)·IM(t̄_i)   KVA = hurdle·Σ K(t̄_i)·P(0,t̄_i)·S_C·S_B·Δt_i, IM and K deterministic.
+MVA = Σ s_F·S_C·S_B·Δt_i·P(0,t̄_i)·IM(t̄_i)   KVA = hurdle·Σ K(t̄_i)·P(0,t̄_i)·S_C·S_B·Δt_i, IM and K deterministic.
 """
 import time
 from dataclasses import dataclass
@@ -93,7 +94,7 @@ def weights(t, credit: Credit) -> dict:
     ell = np.maximum(credit.sF - (1 - credit.bank.R) * lam_b, 0)  # FBA does not double-count DVA
     return {"CVA": (1 - credit.counterparty.R) * (SC[:-1] - SC[1:]) * SB[1:],
             "DVA": (1 - credit.bank.R) * (SB[:-1] - SB[1:]) * SC[1:],
-            "FCA": ell * SC[1:] * SB[1:] * dt, "FBA": ell * SC[1:] * SB[1:] * dt}
+            "FCA": credit.sF * SC[1:] * SB[1:] * dt, "FBA": ell * SC[1:] * SB[1:] * dt}
 
 
 def _midpoints(X, x0):

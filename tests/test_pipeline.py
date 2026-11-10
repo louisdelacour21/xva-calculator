@@ -26,7 +26,7 @@ def demo():
 def test_demo_regression(demo):
     """The demo netting set, typed through the inputs: same trades, curves and credit as the validated engine."""
     assert demo["V0"] == pytest.approx(5_088_036, abs=1)
-    for name, expected in {"CVA": 446_270, "DVA": 159_451, "FCA": 57_014, "FBA": 23_476, "Adjusted value": 4_767_680}.items():
+    for name, expected in {"CVA": 446_270, "DVA": 159_451, "FCA": 272_779, "FBA": 23_476, "Adjusted value": 4_551_915}.items():
         assert demo["xva"][name][0] == pytest.approx(expected, rel=0.01), name
     assert demo["pretrade"]["trade"].tolist() == ["New payer 10Y", "New receiver 5Y", "All together"]
     assert not demo["checks"] and not demo["fit"]["error (bp)"].abs().gt(5).any()

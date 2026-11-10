@@ -432,7 +432,7 @@ fresh_sens = ss.sens if ss.sens and ss.sens[0] == ss.ran else None
 with stress_slot:
     go = st.button("Run the stress test", type="primary", disabled=r is None)
     st.caption("Takes about one run per scenario. A funding spread stays as typed: when bank spreads rise above it, the funding "
-               "cost net of the bank's own default risk falls to zero, hence small FCA and FBA in that scenario.")
+               "benefit net of the bank's own default risk falls to zero, hence a small FBA in that scenario.")
     if go:
         try:
             fresh_stress = ss.stress = (ss.ran, json.dumps(parse_stress(current["stress"])))
@@ -643,7 +643,7 @@ with tabs["Method"]:
         "- Swaps priced in closed form on each path. Seasoned trades: the running coupon comes from the last fixing.\n"
         "- CVA, DVA, FCA, FBA on discounted expected exposure, survival bootstrapped from CDS, trapezoid per grid interval.\n"
         "- CSA: thresholds, MTA, independent amount and margin period of risk. Results exclude initial margin; the Initial margin page shows its effect.\n"
-        "- MVA: funding spread net of own credit × synthetic margin profile, on the dates of the run. KVA: hurdle rate × capital run-off, "
+        "- MVA: funding spread × synthetic margin profile, on the dates of the run. KVA: hurdle rate × capital run-off, "
         "with the capital computed at the mean value of each date.")
     st.subheader("Initial margin when data is missing")
     st.markdown(

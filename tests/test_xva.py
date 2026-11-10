@@ -123,19 +123,22 @@ def test_limit_cases(ns):
     safe = Credit(risk_free(), risk_free(), 0.0)
     r = adjustments(expo, safe, V0.sum())
     assert all(r[k][0] == 0 for k in ("CVA", "DVA", "FCA", "FBA"))
-    # funding spread equal to the cost of own credit: ℓ = 0, no FVA (no DVA double counting)
+    # funding spread equal to the cost of own credit: ℓ = 0, no FBA (no DVA double counting); the cost keeps s_F
     flat = Survival(np.array([10.0]), np.array([0.01]))
     r = adjustments(expo, Credit(flat, flat, 0.6 * 0.01), V0.sum())
-    assert abs(r["FCA"][0]) < 1e-15 and abs(r["FBA"][0]) < 1e-15 and r["CVA"][0] > 0  # ℓ zero up to rounding
+    assert abs(r["FBA"][0]) < 1e-15 and r["CVA"][0] > 0  # ℓ zero up to rounding
+    w = weights(base, Credit(flat, flat, 0.6 * 0.01))
+    np.testing.assert_allclose(w["FCA"], 0.006 * np.exp(-0.02 * base) * np.diff(np.r_[0.0, base]))  # full s_F
+    assert r["FCA"][0] > 0
 
 
 def test_mva_and_kva_by_hand():
-    # ℓ = 0.02 - 0.6·0.02 = 0.008, S_C·S_B = e^{-0.03 t}, two intervals of one year
+    # the margin is funded at the full s_F = 0.02, S_C·S_B = e^{-0.03 t}, two intervals of one year
     flat = lambda lam: Survival(np.array([10.0]), np.array([lam]))
     credit = Credit(flat(0.01), flat(0.02), 0.02)
     t, P = np.array([1.0, 2.0]), MKT.estr
-    expected = 0.008 * 1e6 * (np.exp(-0.03) * P(0.5) + np.exp(-0.06) * P(1.5))
+    expected = 0.02 * 1e6 * (np.exp(-0.03) * P(0.5) + np.exp(-0.06) * P(1.5))
     assert mva(np.full(2, 1e6), 1e6, t, credit, P) == pytest.approx(expected, rel=1e-6)
-    assert mva(np.full(2, 1e6), 1e6, t, Credit(flat(0.01), flat(0.02), 0.0), P) == 0  # ℓ floored at zero
+    assert mva(np.full(2, 1e6), 1e6, t, Credit(flat(0.01), flat(0.02), 0.0), P) == 0  # no funding spread, no cost
     expected = 0.1 * (2.5e6 * P(0.5) * np.exp(-0.03) + 1.5e6 * P(1.5) * np.exp(-0.06))
     assert kva(np.array([3e6, 2e6, 1e6]), t, credit, P, 0.1) == pytest.approx(expected, rel=1e-6)

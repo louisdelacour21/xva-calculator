@@ -131,7 +131,8 @@ Demo netting set (`portfolios/demo.yaml`, 7 fictitious swaps, 435 M€ notional,
   MidPoint convention (default mid-period, accrued coupon paid at default), regular quarterly CDS
   (no IMM dates). **Synthetic** spreads in `market/spreads.yaml` (BBB counterparty, A-rated bank).
 - CVA, DVA, FCA, FBA per the project sheet formulas, EE* at the middle of each interval by trapezoid.
-  Funding: `ℓ = max(s_F − (1 − R_B)·λ_B, 0)`, so FBA does not double-count DVA.
+  Funding: the cost (FCA, MVA) is charged at the full funding spread `s_F`; the benefit (FBA) at
+  `ℓ = max(s_F − (1 − R_B)·λ_B, 0)`, so FBA does not double-count DVA.
 - Standard errors computed per antithetic pair.
 - `pre_trade`: ΔXVA of a new trade on the same paths, only its MtM is computed.
 - `allocation_euler`: marginal CVA per trade (uncollateralised), exact sum = CVA.
@@ -144,8 +145,8 @@ Demo netting set, Q-calibrated σ, 10,000 paths (k€, standard error in bracket
 
 | | CVA | DVA | FCA | FBA | Adjusted value (V0 = 5,090) |
 |---|---|---|---|---|---|
-| No CSA | 659.7 (3.2) | 227.8 (2.4) | 81.2 (0.3) | 34.2 (0.4) | 4,609.1 |
-| CSA | 446.3 (0.7) | 159.5 (1.1) | 57.0 (< 0.1) | 23.5 (0.2) | 4,767.7 |
+| No CSA | 659.7 (3.2) | 227.8 (2.4) | 401.7 (1.8) | 34.2 (0.4) | 4,288.6 |
+| CSA | 446.3 (0.7) | 159.5 (1.1) | 272.8 (0.3) | 23.5 (0.2) | 4,551.9 |
 
 The CSA removes 32% of the CVA. Euler allocation (no CSA): IRS-01 394 k€, IRS-03 126 k€, IRS-05 103 k€.
 Pre-trade for a 50 M€ 10-year payer IRS at 2.60%: ΔCVA = 146.5 k€ (SE 0.9) without CSA, 28.0 k€ (SE 0.2) with CSA,
@@ -174,12 +175,12 @@ independent signs; high `k + K(Σu)`; low `max(k − K(Σu), 0)`. The page also 
 known about them, which prices the missing data on that book, and backtests the margin against 10-business-day ECB moves
 (the backtest shows the exposure of the ladder, not of a live portfolio).
 
-- MVA: the margin is aged along the life of the book on forward curves, then funded at the funding spread (`xva.mva`), with its own range.
+- MVA: the margin is aged along the life of the book on forward curves, then funded at the full funding spread `s_F` (`xva.mva`), with its own range.
 - KVA: capital profile `capital_profile` (SA-CCR and reduced BA-CVA on the mean future value), then `xva.kva` at the hurdle rate (10% by default).
 - **Total XVA stays CVA − DVA + FCA − FBA**; "XVA including MVA and KVA" is shown next to it. Pre-trade and stress do not cover MVA and KVA.
 
-Demo netting set, 10,000 paths: margin 8.37 M€ (7.89 to 8.83 M€), of which 80.7% on full terms; MVA 95.5 k€; KVA 999.2 k€;
-XVA including MVA and KVA 1,415.0 k€. Same trades margined on notional only: +143%, which is the cost of not knowing them.
+Demo netting set, 10,000 paths: margin 8.37 M€ (7.89 to 8.83 M€), of which 80.7% on full terms; MVA 406.2 k€; KVA 999.2 k€;
+XVA including MVA and KVA 1,941.5 k€. Same trades margined on notional only: +143%, which is the cost of not knowing them.
 
 ## Run controls and audit trail (`live_checks`, `src/xva/pipeline.py`, `src/xva/onepager.py`)
 
@@ -282,7 +283,7 @@ pip install -e .[test]
 pytest
 ```
 
-161 tests, about 2.5 min on a PC:
+164 tests, about 2.5 min on a PC:
 - HW1F: martingale `E[D] = P(0, t)`, moments of `x` and `∫x`, forward ZC consistency, ZC option and
   Jamshidian swaption against QuantLib 1.44, Jamshidian against Monte Carlo in multi-curve, parity,
   Q and P calibrations recovering a known σ, project 09 adapter.

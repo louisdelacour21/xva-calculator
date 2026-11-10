@@ -16,7 +16,7 @@ with the BCBS text; the test suite run (`python -m pytest -q`: 161 passed, 131 s
 |---|---------|----------|
 | E1 | `backtest_pit` crashes on the full ECB history, so the validation report cannot be regenerated | error (code) |
 | E2 | README says the CVA gap under P is "about as much" as the σ gap (−31%); the measured CVA gap is −23.5% | error (text) |
-| D1 | FCA and MVA use the liquidity basis ℓ, not the full funding spread: FCA is about 5 times lower than with s_F | to discuss |
+| D1 | FCA and MVA used the liquidity basis ℓ, not the full funding spread: FCA was about 5 times lower than with s_F | decided 2026-11-10: full s_F on FCA and MVA, ℓ kept on FBA |
 | D2 | The P/Q gap compares a measured σ(P) with **synthetic** swaption vols: the size of the gap is a choice, not a measure | to discuss |
 | D3 | PIT backtest: the reading "fat tails" is not what the numbers show for the outright swaps; drift is not mentioned | to discuss |
 | D4 | Fixed-leg and CDS day counts are ACT/365F everywhere (market: ACT/360 or 30/360) | to discuss |
@@ -114,36 +114,47 @@ Done, each with a test that failed before the fix: E1 (`test_pit_runs_when_the_h
 M1 (`test_eepe_starts_from_today_s_exposure`), M3 (`test_sa_ccr_margin_period_floored_at_ten_days`).
 M2: the two unused `SE_EE*` / `SE_NEE*` outputs were removed. M4: comment fixed. README: E2, D2, D3, D4, M5.
 After E1 the full backtest runs again and reproduces the published KS table to four decimals (257 / 85 / 21 windows):
-no published figure changed. Open: D1 (owner's decision), `report/validation.html` and `.pdf` still carry the old
-"fat tails" and "implied vol premium" wording, item 8 (TARGET2 schedules).
+no published figure changed.
+
+D1, decided by the owner on 2026-11-10: FCA and MVA are charged at the full funding spread s_F, FBA keeps ℓ
+(`xva.weights`; `test_limit_cases` and `test_mva_and_kva_by_hand` failed before the change). The published figures
+that moved are in the table below.
+
+Open: `report/validation.html` and `.pdf` still carry the old "fat tails" and "implied vol premium" wording and
+the old FCA column; the online demo is not redeployed; item 8 (TARGET2 schedules).
 
 ## Proposed corrections
 
 1. **E1** — test + one-line fix in `pit`, regenerate the validation report.
 2. **E2** — README line 103: −23.5% on the CVA.
-3. **D1** — decision needed on the FCA and MVA funding spread.
+3. **D1** — done: FCA and MVA at the full funding spread.
 4. **D2, D3** — README wording (synthetic vols; dispersion and drift in the backtest reading).
 5. **D4** — one line in the README assumptions (day counts), or day-count factors with the TARGET2 schedules.
 6. **M1–M4** — EEPE start, `SE_EE*`, MPoR floor in SA-CCR, `effective_maturity` comment.
 7. **M5** — README lines 74-75: "self-review… independent review still to do" becomes "AI-assisted review, see REVIEW.md".
 8. Afterwards only: TARGET2 schedules from project 09 in `swap_coupons` (item 8).
 
-## Published figures that would change
+## Published figures that changed
 
-| Figure | Where | Old | New | Condition |
+| Figure | Where | Old | New | Cause |
 |---|---|---|---|---|
 | CVA gap under P quoted next to σ | README line 103 | "about as much" as −31% | −23.5% | E2 |
-| FCA, no CSA | README table (lines 149-152), demo | about 81 k€ | about 398 k€ | only if D1 is decided for s_F |
-| FCA, with CSA | same | about 57 k€ | about 273 k€ | same |
-| MVA, total XVA, pre-trade price | README, demo | current | higher, to recompute | same |
+| FCA, no CSA | README XVA table, demo, validation report | 81.2 k€ | 401.7 k€ | D1 |
+| FCA, with CSA | same | 57.0 k€ | 272.8 k€ | D1 |
+| Adjusted value, no CSA | README XVA table | 4,609.1 k€ | 4,288.6 k€ | D1 |
+| Adjusted value, with CSA | README XVA table, demo | 4,767.7 k€ | 4,551.9 k€ | D1 |
+| Total XVA, with CSA | demo app | 320.4 k€ | 536.1 k€ | D1 |
+| MVA (central) | README, demo app | 95.5 k€ | 406.2 k€ | D1 |
+| XVA including MVA and KVA | README, demo app | 1,415.0 k€ | 1,941.5 k€ | D1 |
+| Pre-trade ΔXVA and charge | demo app only (the README quotes ΔCVA, unchanged) | ℓ on ΔFCA | s_F on ΔFCA | D1 |
 | KS table | README, `backtest_pit.csv`, PDF | 257 / 85 / 21 windows | unchanged (re-run after E1, identical to four decimals) | E1 |
 
 The other corrections (M1, M2, M3 on the demo portfolio with 10-day MPoR) do not move any published number.
 
 ## Not checked
 
-- README table lines 149-152 against a fresh run: the CSA row matches, the no-CSA row differs slightly
-  (CVA 659.7 k€ published, 653.0 k€ recomputed on the sample market); probably another curve set, not investigated.
+- The no-CSA CVA is 659.7 k€ on the demo grid (with the margin-period nodes) and 653.0 k€ on the convergence grid
+  (without them): both published, both reproduced; the gap is the grid, within about two standard errors.
 - The text of `report/validation.pdf` itself (only the CSV files and the README were read).
 - The Streamlit app and `inputs.py` beyond the bounds of `mpor_days`.
 - CRE32 was not read; the MAR50 formulas are images on bis.org (see section 5).

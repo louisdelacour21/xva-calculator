@@ -120,8 +120,10 @@ D1, decided by the owner on 2026-11-10: FCA and MVA are charged at the full fund
 (`xva.weights`; `test_limit_cases` and `test_mva_and_kva_by_hand` failed before the change). The published figures
 that moved are in the table below.
 
-Open: `report/validation.html` and `.pdf` still carry the old "fat tails" and "implied vol premium" wording and
-the old FCA column; the online demo is not redeployed; item 8 (TARGET2 schedules).
+`report/validation.html` and `.pdf` were brought in line on 2026-11-10 (FCA column, backtest and P/Q wording,
+test count, MAR50 risk weights, review status); the figures and CSV files were not regenerated, none of them moved.
+
+Open: the online demo is not redeployed; item 8 (TARGET2 schedules).
 
 ## Proposed corrections
 
@@ -155,6 +157,5 @@ The other corrections (M1, M2, M3 on the demo portfolio with 10-day MPoR) do not
 
 - The no-CSA CVA is 659.7 k€ on the demo grid (with the margin-period nodes) and 653.0 k€ on the convergence grid
   (without them): both published, both reproduced; the gap is the grid, within about two standard errors.
-- The text of `report/validation.pdf` itself (only the CSV files and the README were read).
 - The Streamlit app and `inputs.py` beyond the bounds of `mpor_days`.
 - CRE32 was not read; the MAR50 formulas are images on bis.org (see section 5).

@@ -26,8 +26,8 @@
 <h1>XVA calculator: validation report</h1>
 <div class="meta">EUR swaps, Hull-White 1F, Monte Carlo · Louis Delacour · November 2026 · version 0.0.1</div>
 
-<p class="note">Self-review by the author. An independent review is still needed before any use beyond
-demonstration. All market data are synthetic or public (ECB); the counterparty is fictitious.</p>
+<p class="note">Written by the author, then revised after an AI-assisted review (<code>REVIEW.md</code>, 10 November 2026).
+A review by an independent human third party is still needed before any use beyond demonstration. All market data are synthetic or public (ECB); the counterparty is fictitious.</p>
 
 <h2>1. Summary</h2>
 <table>
@@ -36,7 +36,7 @@ demonstration. All market data are synthetic or public (ECB); the counterparty i
   <tr><td>EE* of a single swap against the closed-form swaption (Jamshidian)</td><td>max error 0.46 bp of notional, below the standard error (0.87 bp)</td><td class="ok">validated</td></tr>
   <tr><td>Monte Carlo convergence</td><td>standard error in N<sup>−0.504</sup>, antithetic gain ×4.1</td><td class="ok">validated</td></tr>
   <tr><td>CRN sensitivities</td><td>sum of pillar deltas = parallel to within 1 €, SE &lt; 1%</td><td class="ok">validated</td></tr>
-  <tr><td>Point-in-time backtest, directional positions</td><td>tails too fat at 1 month (KS p ≤ 0.005)</td><td class="moy">known limit</td></tr>
+  <tr><td>Point-in-time backtest, directional positions</td><td>realised dispersion 30 to 45% above the model's at 1 month (KS p ≤ 0.005)</td><td class="moy">known limit</td></tr>
   <tr><td>Point-in-time backtest, steepener</td><td>clear rejection at every horizon</td><td class="ko">out of scope</td></tr>
   <tr><td>Sensitivity to unobservable parameters</td><td>vols ±20% → CVA ±16%; spreads ±25% → CVA ±23%</td><td class="moy">proxies to replace</td></tr>
 </table>
@@ -54,13 +54,15 @@ EUR swaps. It is not suited to a portfolio whose main risk is the slope of the c
 </ul>
 <table>
   <tr><th>Demo netting set (k€, SE)</th><th>CVA</th><th>DVA</th><th>FCA</th><th>FBA</th></tr>
-  <tr><td>No CSA</td><td class="n">659.7 (3.2)</td><td class="n">227.8 (2.4)</td><td class="n">81.2 (0.3)</td><td class="n">34.2 (0.4)</td></tr>
-  <tr><td>CSA (threshold 10 M€, MTA 0.5 M€, MPoR 10 d)</td><td class="n">446.3 (0.7)</td><td class="n">159.5 (1.1)</td><td class="n">57.0 (&lt; 0.1)</td><td class="n">23.5 (0.2)</td></tr>
+  <tr><td>No CSA</td><td class="n">659.7 (3.2)</td><td class="n">227.8 (2.4)</td><td class="n">401.7 (1.8)</td><td class="n">34.2 (0.4)</td></tr>
+  <tr><td>CSA (threshold 10 M€, MTA 0.5 M€, MPoR 10 d)</td><td class="n">446.3 (0.7)</td><td class="n">159.5 (1.1)</td><td class="n">272.8 (0.3)</td><td class="n">23.5 (0.2)</td></tr>
 </table>
-<p>The CSA removes 32% of the CVA. Pre-trade (ΔXVA of a new swap on the paths already simulated): 1 to 3 s.</p>
+<p>Funding: the cost (FCA) is charged at the full funding spread s<sub>F</sub>; the benefit (FBA) at
+ℓ = max(s<sub>F</sub> − (1 − R<sub>B</sub>)·λ<sub>B</sub>, 0), so that FBA does not double-count DVA.
+The CSA removes 32% of the CVA. Pre-trade (ΔXVA of a new swap on the paths already simulated): 1 to 3 s.</p>
 
 <h2>3. Pricing and exposure tests</h2>
-<p>41 automated tests (pytest, about 45 s), including: martingale E[D] = P(0, t); ZC option and Jamshidian swaption
+<p>164 automated tests (pytest, about 2.5 min), including: martingale E[D] = P(0, t); ZC option and Jamshidian swaption
 against QuantLib; IRS and OIS against QuantLib; E[D·V(t)] equal to the value of remaining cash flows, including mid-period;
 PFE equal to the closed-form quantile within the binomial interval; sub-additive netting; perfect collateral at zero MPoR → 0;
 sum of Euler allocations = CVA; pre-trade = full recompute; bank CVA = counterparty DVA.</p>
@@ -83,7 +85,9 @@ sum of Euler allocations = CVA; pre-trade = full recompute; bank CVA = counterpa
   <img src="figures/pq_study.png" alt="CVA changes by measure, vols, mean reversion and spreads">
   <figcaption>Same draws, 10,000 paths. Historical σ (ECB, one year): CVA −23.5%. Mean reversion weighs ±0.5% once σ is recalibrated.</figcaption>
 </figure>
-<p>A CVA computed under P would be a quarter lower: the implied vol premium weighs as much as a 25% shock to spreads.
+<p>A CVA computed with the historical σ would be a quarter lower: with these synthetic vols, the gap between implied and
+realised volatility weighs as much as a 25% shock to spreads. Volatility is the same under P and Q; the gap is implied
+against realised, and its size follows from the vol level chosen for the synthetic swaptions, so it is a choice, not a measure.
 The two most influential inputs (swaption vols and CDS spreads) are currently synthetic.</p>
 
 <h2>6. Point-in-time backtest of exposures</h2>
@@ -101,7 +105,11 @@ Non-overlapping windows. Kolmogorov-Smirnov test of uniformity.</p>
   <figcaption>Power computed against a true vol 25% higher. At 3 months and 1 year, power is too low to conclude.</figcaption>
 </figure>
 <p>Directional positions: PITs pile up at both ends (6 to 10% of realisations below the 2.5% quantile at 1 month).
-Historical tails are fatter than the Gaussian and σ(P) on a rolling year reacts late (2008, 2022).
+The normal scores of the PITs have a standard deviation of 1.28 (payer 5Y) and 1.45 (receiver 10Y) instead of 1:
+realised dispersion is 30 to 45% above the model's, because σ(P) on a rolling year reacts late to regime changes (2008, 2022).
+Once centred and rescaled, the scores pass KS (p 0.67 and 0.25) with an excess kurtosis near zero: the test shows an
+understated dispersion, not fatter tails as such. The simulation uses the forward curve as drift while realisations are
+under P, so the PIT tests drift and volatility together; the mean score is small here (−0.12 and +0.12).
 Steepener: with a single factor, 2-year and 10-year rates move together; the model sees almost no risk on a DV01-neutral position.</p>
 
 <h2>7. Limitations</h2>
@@ -111,10 +119,11 @@ Steepener: with a single factor, 2-year and 10-year rates move together; the mod
   <tr><td>Synthetic swaption vols</td><td>±20% → CVA +15.7% / −15.5%</td></tr>
   <tr><td>Synthetic CDS spreads</td><td>±25% → CVA +22.6% / −23.5%</td></tr>
   <tr><td>One factor</td><td>slope risk invisible (backtest rejected)</td></tr>
-  <tr><td>Gaussian tails</td><td>PFE and EE understated in stress regimes</td></tr>
+  <tr><td>σ(P) on a rolling year reacts late</td><td>dispersion understated by 30 to 45% at 1 month; PFE and EE understated when the regime changes</td></tr>
+  <tr><td>Every accrual in ACT/365F years (market: ACT/360, 30/360)</td><td>a market rate typed as the fixed rate is read 1.4% (relative) too high</td></tr>
   <tr><td>MTA added to the threshold, cash flows during the MPoR ignored</td><td>documented approximation; second-order effect on EE</td></tr>
-  <tr><td>No wrong-way risk, no seasoned trades, no TARGET2 schedule</td><td>not quantified</td></tr>
-  <tr><td>BA-CVA: risk weights copied from memory</td><td>to check against MAR50.16 before any regulatory use</td></tr>
+  <tr><td>No wrong-way risk, no TARGET2 schedule</td><td>not quantified</td></tr>
+  <tr><td>BA-CVA: reduced version only, four sectors of MAR50.16 offered</td><td>risk weights checked against the BCBS text (AI-assisted review)</td></tr>
 </table>
 
 <h2>8. Recommendations</h2>
@@ -122,9 +131,9 @@ Steepener: with a single factor, 2-year and 10-year rates move together; the mod
   <li>Plug in the bootstrapped €STR and EURIBOR 6M curves and the TARGET2 dates (interface already in place).</li>
   <li>Replace the synthetic vols and spreads with market data; while they stay synthetic, publish CVAs with the ranges from section 5.</li>
   <li>Move to a two-factor model (G2++) before applying the engine to a portfolio exposed to the slope.</li>
-  <li>Calibrate σ(P) on a shorter or weighted window, or add a tail factor, for P-measure uses (limit PFE).</li>
+  <li>Calibrate σ(P) on a shorter or weighted window for P-measure uses (limit PFE).</li>
   <li>Add wrong-way risk (rates-credit correlation) and cash flows during the MPoR.</li>
-  <li>Have this report and the code reviewed by an independent third party.</li>
+  <li>Have this report and the code reviewed by an independent human third party.</li>
 </ol>
 
 <h2>Appendix: demo</h2>
@@ -132,7 +141,7 @@ Steepener: with a single factor, 2-year and 10-year rates move together; the mod
   <img src="figures/app_profiles.png" alt="App screenshot: EE and PFE profiles with and without CSA, Euler allocation">
   <figcaption>Streamlit app: EE and PFE profiles with and without CSA, Euler allocation of CVA, proxies shown with their impact.</figcaption>
 </figure>
-<p>Reproduce: <code>pip install -e .[test,rapport]</code>, <code>pytest</code>, <code>python -m xva.rapport</code>, <code>streamlit run app.py</code>.</p>
+<p>Reproduce: <code>pip install -e .[test,report]</code>, <code>pytest</code>, <code>python -m xva.report</code>, <code>streamlit run app.py</code>.</p>
 
 </body>
 </html>

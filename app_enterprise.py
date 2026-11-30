@@ -1,0 +1,306 @@
+"""XVA desk: the same engine as app.py in five guided steps, Excel in, results and the Python behind each one out.
+
+  lancer.bat          (or: streamlit run app_enterprise.py)
+Started this way, everything runs on this computer: no data leaves it."""
+import json
+import sys
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+SRC = str(Path(__file__).parent / "src")
+if SRC not in sys.path:
+    sys.path.insert(0, SRC)
+stamp = max(f.stat().st_mtime_ns for f in Path(SRC, "xva").glob("*.py"))
+if getattr(sys.modules.get("xva"), "stamp", None) != stamp:  # same purge as app.py: new engine files, fresh modules
+    for name in [m for m in sys.modules if m.split(".")[0] == "xva"]:
+        del sys.modules[name]
+    import xva
+    xva.stamp = stamp
+from xva.bundle import bundle  # noqa: E402
+from xva.inputs import SETTINGS, InputError, build_config, default_settings, default_tables, load_files, parse_stress, workbook  # noqa: E402
+from xva.onepager import one_pager  # noqa: E402
+from xva.pipeline import IM_LABEL, full_stack, results_workbook, run, sensitivity_table, stress_table  # noqa: E402
+
+NAVY, BLUE, PALE = "#002A68", "#0046AD", "#ABC6EF"
+STEPS = ["Data", "Check", "Run", "Results", "Exports"]
+PRECISION = {"Quick": 2_000, "Standard": 10_000, "High": 50_000}
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+col = st.column_config
+ss = st.session_state
+
+st.set_page_config(page_title="XVA desk", page_icon=":material/account_balance:", layout="wide")
+st.html(f"""<style>
+.st-key-masthead{{background:{NAVY};color:#fff;padding:14px 22px;border-radius:4px;border-bottom:4px solid {BLUE}}}
+.st-key-masthead p{{color:#fff;margin:0}}
+.st-key-masthead .title{{font-size:1.35rem;font-weight:700;letter-spacing:.02em}}
+.st-key-masthead .sub{{color:{PALE};font-size:.9rem}}
+.st-key-stepper button{{border-radius:2px}}
+.st-key-stepper button:disabled{{opacity:.45}}
+[data-testid=stMetricValue]{{font-size:1.4rem;color:{NAVY}}}
+@media (prefers-color-scheme: dark){{[data-testid=stMetricValue]{{color:{PALE}}}}}
+</style>""")
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def run_cached(config: str, stamp: int) -> dict:
+    return run(json.loads(config))
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def stress_cached(config: str, scenarios: str, stamp: int) -> pd.DataFrame:
+    return stress_table(json.loads(config), json.loads(scenarios))
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def sens_cached(config: str, n: int, stamp: int) -> pd.DataFrame:
+    return sensitivity_table(json.loads(config), n)
+
+
+def money(v: float) -> str:
+    if abs(v) < 1e3:
+        return f"{v:,.0f} €"
+    return f"{v / 1e6:,.2f} M€" if abs(v) >= 1e6 else f"{v / 1e3:,.1f} k€"
+
+
+def show(df: pd.DataFrame, decimals: int = 0):
+    df = df.copy()
+    for c in df.select_dtypes("number"):
+        df[c] = df[c].round(4 if c.lower().endswith(("%", "bp")) else decimals)
+    st.dataframe(df, hide_index=True, height="content" if len(df) <= 20 else "auto",
+                 column_config={c: col.NumberColumn(format="localized") for c in df.select_dtypes("number")})
+
+
+def code_button(analysis: str, cfg: dict, result, extra: dict | None = None, label="Download the Python code"):
+    """The zip that recomputes this result outside the app and checks it finds the same figures."""
+    st.download_button(label, lambda: bundle(analysis, cfg, result, extra), f"xva_{analysis}_{ss.run_id}.zip", "application/zip",
+                       on_click="ignore", icon=":material/code:", type="secondary",
+                       help="run.py, your inputs and the engine exactly as it ran. Unzip, then: pip install -r requirements.txt, "
+                            "python run.py. It recomputes these figures and says whether they match.")
+
+
+def go(step: int):
+    ss.step = step
+
+
+def errors_box(errors: list, title: str):
+    st.error(title + "\n\n" + "\n".join(f"- {e}" for e in errors[:30]) + (f"\n- and {len(errors) - 30} more" if len(errors) > 30 else ""))
+
+
+if "step" not in ss:
+    ss.step, ss.tables, ss.settings, ss.source, ss.done, ss.uploads = 0, None, default_settings(), None, None, 0
+
+# Inputs as they stand, checked on every rerun: each step sees the same verdict
+books = sorted({str(v) for v in ss.tables["trades"]["netting_set"].dropna() if str(v).strip()}) if ss.tables else []
+cfg, errors = None, []
+if ss.tables:
+    try:
+        cfg = build_config(ss.tables, ss.settings, ss.get("book") if ss.get("book") in books else (books[0] if books else None))
+    except InputError as e:
+        errors = e.errors
+open_upto = 0 if not ss.tables else 1 if cfg is None else 4 if ss.done else 2
+
+with st.container(key="masthead"):
+    st.html('<p class="title">XVA desk</p><p class="sub">CVA, DVA, FVA, MVA and KVA of a netting set of EUR swaps. '
+            'Fill the Excel template, check, run, read, export. Every result comes with the Python code that produced it.</p>')
+ss.step = min(ss.step, open_upto)
+with st.container(key="stepper"):
+    for i, (c, name) in enumerate(zip(st.columns(5), STEPS)):
+        mark = "check_circle" if i < ss.step else "arrow_circle_right" if i == ss.step else "radio_button_unchecked"
+        c.button(f"{i + 1}. {name}", key=f"step_{i}", icon=f":material/{mark}:", width="stretch", on_click=go, args=(i,),
+                 type="primary" if i == ss.step else "secondary", disabled=i > open_upto)
+st.write("")
+
+# 1. Data
+if ss.step == 0:
+    st.subheader("Your data")
+    st.write("Fill the template in Excel: one sheet per table (trades, curves, credit, vols, CSA and settings), a README sheet explains each "
+             "column. Then upload it here. Only the sheets you fill are replaced, the others keep the template's values.")
+    a, b = st.columns(2, gap="large")
+    with a:
+        st.download_button("Download the Excel template", lambda: workbook(default_tables(), default_settings(), readme=True),
+                           "xva_input_template.xlsx", XLSX, on_click="ignore", icon=":material/download:", type="primary", width="stretch")
+        if st.button("Use the demo data instead", icon=":material/science:", width="stretch"):
+            ss.tables, ss.settings, ss.source, ss.done, ss.notes, ss.upload_errors = default_tables(), default_settings(), "demo data (synthetic)", None, [], []
+            st.rerun()
+    with b:
+        uploads = st.file_uploader("Upload your workbook or CSV files", type=["xlsx", "xlsm", "csv", "txt"], accept_multiple_files=True,
+                                   key=f"files_{ss.uploads}")
+    if uploads:
+        try:
+            tables, settings, notes = load_files([(f.name, f.getvalue()) for f in uploads])
+        except InputError as e:
+            ss.upload_errors = e.errors  # a refused file changes nothing
+        else:
+            base = default_tables()
+            if "trades" in tables and "positions" not in tables:  # the demo positions would inflate the margin of the uploaded book
+                base["positions"] = base["positions"].iloc[0:0]
+            ss.tables, ss.settings, ss.done, ss.upload_errors = base | tables, default_settings() | settings, None, []
+            ss.source, ss.notes = ", ".join(f.name for f in uploads), notes
+        ss.uploads += 1
+        st.rerun()
+    if ss.get("upload_errors"):
+        errors_box(ss.upload_errors, "This file was not loaded. Fix these lines and upload it again:")
+    if ss.tables:
+        st.success(f"Loaded: {ss.source}.")
+        for note in ss.get("notes", []):
+            st.caption(note)
+        st.dataframe(pd.DataFrame([{"table": k, "rows": len(v)} for k, v in ss.tables.items()]), hide_index=True, width=320)
+        with st.expander(f"Trades ({len(ss.tables['trades'])})", expanded=True):
+            show(ss.tables["trades"], 2)
+        a, b, _ = st.columns([1, 1, 2])
+        a.download_button("Download these inputs (Excel)", lambda: workbook(ss.tables, ss.settings), "xva_inputs.xlsx", XLSX,
+                          on_click="ignore", icon=":material/download:", width="stretch")
+        b.button("Next: check", type="primary", icon=":material/arrow_forward:", on_click=go, args=(1,), width="stretch")
+
+# 2. Check
+elif ss.step == 1:
+    st.subheader("Check")
+    if len(books) > 1:
+        st.selectbox("Netting set to price", books, key="book", help="The file holds several: one is priced at a time.")
+    if errors:
+        errors_box(errors, f"{len(errors)} problem(s) to fix in the file before running:")
+        st.button("Back to the data", icon=":material/arrow_back:", on_click=go, args=(0,))
+    else:
+        st.success(f"All {len(cfg['trades'])} trade(s) read correctly" + (f", {len(cfg['candidates'])} candidate(s) to price." if cfg["candidates"] else "."))
+        for w in cfg["warnings"]:
+            st.warning(w)
+        s = ss.settings
+        csa = (f"yes: thresholds {money(s['threshold_counterparty'])} / {money(s['threshold_bank'])}, MTA {money(s['mta'])}, "
+               f"margin period {s['mpor_days']} business days") if s["csa_enabled"] else "no: uncollateralised"
+        show(pd.DataFrame({"input": ["Valuation date", "Netting set", "Collateral (CSA)", "Counterparty", "Curves", "Stress scenarios",
+                                     "Positions outside the trade list"],
+                           "as read": [cfg["valuation_date"], ss.get("book") or "all trades", csa,
+                                       f"{s['sector']}, {s['quality']}, recovery {s['counterparty_recovery_pct']:g}%",
+                                       f"{len(ss.tables['curves'])} pillars (€STR and EURIBOR 6M)", str(len(ss.tables["stress"])),
+                                       str(len(cfg["positions"]))]}))
+        st.button("Next: run", type="primary", icon=":material/arrow_forward:", on_click=go, args=(2,))
+
+# 3. Run
+elif ss.step == 2:
+    st.subheader("Run")
+    precision = st.segmented_control("Precision", list(PRECISION), default="Standard", key="precision",
+                                     help="Number of simulated paths. More paths, smaller Monte Carlo error, longer run.")
+    st.caption(f"{PRECISION[precision or 'Standard']:,} simulated paths. The standard error of each figure is shown with the results.")
+    with_stress = st.checkbox(f"Stress test ({len(ss.tables['stress'])} scenario(s) from your file)", value=len(ss.tables["stress"]) > 0,
+                              disabled=not len(ss.tables["stress"]), help="Full revaluation per scenario: about one run each.")
+    with_sens = st.checkbox("Sensitivities per curve pillar", help="About 14 extra runs: bump each pillar by 1 bp, then the vols by 1%.")
+    with st.expander("Advanced settings"):
+        a, b, c = st.columns(3)
+        seed = a.number_input("Random seed", *map(int, SETTINGS["seed"]), int(ss.settings["seed"]), help="Same seed, same figures.")
+        step_m = b.number_input("Time step (months)", *map(int, SETTINGS["grid_step_months"]), int(ss.settings["grid_step_months"]))
+        pfe = c.number_input("PFE level (%)", *map(float, SETTINGS["pfe_level_pct"]), float(ss.settings["pfe_level_pct"]), 0.5)
+    if st.button("Run", type="primary", icon=":material/play_arrow:"):
+        ss.settings |= {"paths": PRECISION[precision or "Standard"], "seed": int(seed), "grid_step_months": int(step_m), "pfe_level_pct": pfe}
+        try:
+            config = build_config(ss.tables, ss.settings, ss.get("book") if ss.get("book") in books else (books[0] if books else None))
+            scenarios = parse_stress(ss.tables["stress"]) if with_stress else None
+        except InputError as e:
+            errors_box(e.errors, "These inputs cannot run:")
+            st.stop()
+        key = json.dumps(config, sort_keys=True)
+        try:
+            with st.spinner(f"Simulating {config['paths']:,} paths..."):
+                r = run_cached(key, stamp)
+            if scenarios:
+                with st.spinner("Revaluing each stress scenario..."):
+                    stress_cached(key, json.dumps(scenarios), stamp)
+            if with_sens:
+                with st.spinner("Bumping and revaluing..."):
+                    sens_cached(key, min(config["paths"], 4_000), stamp)  # ~14 revaluations: same cap as app.py's default
+        except Exception as e:  # numbers only the engine can reject: say which, keep the inputs
+            st.error(f"The calculation failed: {e}")
+            st.stop()
+        ss.done = {"config": key, "scenarios": json.dumps(scenarios) if scenarios else None,
+                   "sens": min(config["paths"], 4_000) if with_sens else None}
+        ss.step = 3
+        st.rerun()
+
+# 4 and 5 read the last run
+else:
+    key, done = ss.done["config"], ss.done
+    config, r = json.loads(key), run_cached(key, stamp)
+    ss.run_id = r["audit"]["run ID"]
+    stress_df = stress_cached(key, done["scenarios"], stamp) if done["scenarios"] else None
+    sens_df = sens_cached(key, done["sens"], stamp) if done["sens"] else None
+    failed = r["validation"].query("status == 'FAIL'")
+    st.caption(f"Run {ss.run_id}, engine {r['audit']['engine']}, {config['paths']:,} paths, valuation date {config['valuation_date']}. "
+               f"Controls: {(r['validation']['status'] == 'pass').sum()} passed, {len(failed)} failed.")
+    if len(failed):
+        st.warning("Controls failed on this run: " + "; ".join(failed["check"]) + ".")
+
+    if ss.step == 3:
+        x = r["xva"]
+        tab = st.tabs(["XVA", "Initial margin", "Capital", "Stress", "Sensitivities", "Controls"])
+        with tab[0]:
+            c = st.columns(3)
+            c[0].metric("Mark-to-market", money(r["V0"]))
+            c[1].metric("Total XVA", money(x["Total XVA"][0]), help="CVA − DVA + FCA − FBA: the cost to the bank.")
+            c[2].metric("Adjusted value", money(x["Adjusted value"][0]))
+            for c, k in zip(st.columns(4), ["CVA", "DVA", "FCA", "FBA"]):
+                c.metric(k, money(x[k][0]))
+                c.caption(f"± {money(1.96 * x[k][1])} at 95%")
+            c = st.columns(3)
+            c[0].metric("MVA (central)", money(r["im"]["mva"]["central"]))
+            c[1].metric("KVA", money(r["kva"]["value"]))
+            c[2].metric("XVA including MVA and KVA", money(full_stack(r)))
+            st.markdown("**Exposure profiles (EUR)**")
+            st.line_chart(r["profiles"], color=[BLUE, "#BA0C2F", NAVY, PALE][:len(r["profiles"].columns)])
+            st.markdown("**Per trade**")
+            show(r["trades"])
+            code_button("xva", config, r)
+        with tab[1]:
+            im = r["im"]
+            st.caption(IM_LABEL + ". From the trades and the positions outside the trade list, with how far the estimate can go.")
+            c = st.columns(4)
+            c[0].metric("Initial margin, central", money(im["central"]))
+            c[1].metric("Low", money(im["low"]))
+            c[2].metric("High", money(im["high"]))
+            c[3].metric("MVA, central", money(im["mva"]["central"]))
+            st.markdown(f"**CRIF-style sensitivities** ({len(im['crif'])} lines). Margin rebuilt from them: {money(im['crif margin'])}.")
+            show(im["crif"], 2)
+            code_button("margin", config, r)
+        with tab[2]:
+            k = r["capital"]
+            for c, name in zip(st.columns(4), ["EAD", "BA-CVA capital (reduced)", "Total capital", "Accounting CVA"]):
+                c.metric(name, money(k[name]))
+            show(pd.DataFrame({"measure": list(k), "value": [float(v) for v in k.values()]}))
+            st.caption("SA-CCR for a single EUR hedging set (CRE52) and reduced BA-CVA with one counterparty (MAR50): a regulatory charge, not a price.")
+            code_button("capital", config, r)
+        with tab[3]:
+            if stress_df is None:
+                st.info("Not run. Tick the stress test in step 3 to add it.")
+            else:
+                show(stress_df)
+                code_button("stress", config, stress_df, {"scenarios": json.loads(done["scenarios"])})
+        with tab[4]:
+            if sens_df is None:
+                st.info("Not run. Tick the sensitivities in step 3 to add them.")
+            else:
+                st.caption("Change in each adjustment for +1 bp on each pillar and on all, then +1% of the vols, in EUR.")
+                show(sens_df, 1)
+                code_button("sensitivities", config, sens_df, {"paths": done["sens"]})
+        with tab[5]:
+            show(r["validation"])
+            for check in r["checks"]:
+                st.warning(check)
+        st.button("Next: exports", type="primary", icon=":material/arrow_forward:", on_click=go, args=(4,))
+
+    else:
+        st.subheader("Exports")
+        st.write("Everything from this run, to file or send. The Python code rebuilds the figures on any computer with Python.")
+        a, b = st.columns(2, gap="large")
+        with a:
+            st.download_button("Results workbook (Excel)", lambda: results_workbook(r, stress_df, sens_df, [r["audit"]]),
+                               f"xva_results_{ss.run_id}.xlsx", XLSX, on_click="ignore", icon=":material/table_view:", width="stretch")
+            st.download_button("One-page report (HTML, print to PDF)", lambda: one_pager(r, config), f"xva_report_{ss.run_id}.html",
+                               "text/html", on_click="ignore", icon=":material/description:", width="stretch")
+            st.download_button("CRIF-style file (CSV)", lambda: r["im"]["crif"].to_csv(index=False), f"xva_crif_{ss.run_id}.csv",
+                               "text/csv", on_click="ignore", icon=":material/list_alt:", width="stretch",
+                               help=IM_LABEL + ".")
+        with b:
+            st.download_button("Inputs of this run (Excel)", lambda: workbook(ss.tables, ss.settings), f"xva_inputs_{ss.run_id}.xlsx", XLSX,
+                               on_click="ignore", icon=":material/upload_file:", width="stretch", help="Upload it in step 1 to rerun the same inputs.")
+            code_button("xva", config, r, label="Python code of the whole run")
+        st.caption(f"Computed {r['audit']['computed (UTC)']} UTC in {r['seconds']:.1f} s.")

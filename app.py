@@ -605,6 +605,16 @@ with margin_slot:
         with right:
             st.subheader("Net sensitivities per vertex (EUR per bp)")
             show(im["ladder"], decimals=1)
+        st.subheader("Sensitivities file (CRIF-style)")
+        e = im["explain"]
+        st.download_button("Download the CRIF (CSV)", im["crif"].to_csv(index=False).encode(), f"crif_{r['audit']['run ID']}.csv", "text/csv",
+                           on_click="ignore", icon=":material/download:")
+        st.caption(f"{len(im['crif']):,} rows, one per trade, sub-curve and vertex, in EUR per +1 bp of zero rate. Trades are revalued vertex by vertex; "
+                   "positions known in part are priced as the par swap of their DV01 or notional; notional-only positions are Schedule rows. "
+                   f"Read back, the file gives a margin of {money(im['crif margin'])}. "
+                   + (f"Left out, direction unknown: {', '.join(im['crif left out'])}. " if im["crif left out"] else "")
+                   + f"On the worst 10-day move of the ECB history ({e['date']:%d %b %Y}) the deltas predict {money(e['predicted'])} "
+                   f"against {money(e['revalued'])} by full revaluation. Column names follow the industry format; the parameters stay our own, not ISDA SIMM®.")
         b = im["backtest"]
         st.caption(f"Backtest of the trades' margin ({money(b['margin'])}) against 10-day moves replayed on the ECB history: exceeded on {b['sample']:.2%} of "
                    f"{b['sample days']:,} days in the calibration sample and {b['history']:.2%} of {b['history days']:,} days over the full history; "

@@ -36,7 +36,7 @@ def test_initial_margin_page_and_full_stack(app):
 
 
 def test_controls_baseline_and_log(app):
-    assert metric(app, "Controls passed") == "8 of 8"
+    assert metric(app, "Controls passed") == "10 of 10"
     assert app.session_state.run_log[-1]["run ID"] == metric(app, "Run ID")
     widget(app.button, "Pin this run as baseline").click().run()
     assert not app.exception and "baseline" in app.session_state

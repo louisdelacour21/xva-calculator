@@ -98,12 +98,14 @@ def test_no_unknown_direction_no_range():
 def test_each_level_uses_what_is_known():
     level, dv01, s = _position(position(dv01=1000.0, maturity=7.0), MKT, OWN)
     assert (level, dv01) == (2, 1000.0)
-    assert s[1, LABELS.index("5y")] == pytest.approx(600) and s[1, LABELS.index("10y")] == pytest.approx(400)
-    assert s[1].sum() == pytest.approx(1000) and s[0].sum() == 0
+    # a revalued 7Y par swap: mostly on the 6M curve between 5y and 10y, closer to 5y, a little on €STR
+    assert s.sum() == pytest.approx(1000)
+    assert s[1, LABELS.index("5y")] > s[1, LABELS.index("10y")] > 0.3 * 1000 and np.abs(s[0]).sum() < 0.05 * 1000
     level, _, s = _position(position(dv01=1000.0), MKT, OWN)
     assert level == 2 and s[1, int(np.argmax(OWN["rw"]))] == 1000.0
     level, dv01, _ = _position(position(notional=1e7, maturity=5.0), MKT, OWN)
-    assert level == 3 and dv01 == pytest.approx(1e7 * sum(float(MKT.estr(T)) for T in range(1, 6)) * 1e-4)
+    annuity_dv01 = 1e7 * sum(float(MKT.estr(T)) for T in range(1, 6)) * 1e-4
+    assert level == 3 and dv01 == pytest.approx(annuity_dv01, rel=0.05)  # zero-rate PV01 of the par swap, near its annuity
     assert _position(position(notional=1e7), MKT, OWN)[0] == 4
     assert _position(position(notional=1e7, dv01=1000.0, maturity=5.0), MKT, OWN)[0] == 2
 
@@ -146,7 +148,8 @@ def test_data_levels_price_what_is_missing():
     assert t.loc["Notional, maturity (schedule)", "IM"] == pytest.approx(gross)
     assert t.loc["Notional, maturity, MtM (schedule)", "IM"] == pytest.approx((0.4 + 0.6 * 2 / 3) * gross)
     assert t["gap to full terms %"].iloc[0] == 0
-    assert abs(t.loc["DV01, maturity, direction", "gap to full terms %"]) < 10
+    assert abs(t.loc["DV01, maturity, direction", "gap to full terms %"]) < 2
+    assert abs(t.loc["Notional, maturity, direction", "gap to full terms %"]) < 5
     row = t.loc["Notional, maturity"]
     assert row["low"] <= row["IM"] <= row["high"]
 

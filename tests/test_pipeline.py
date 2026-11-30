@@ -136,7 +136,7 @@ def test_mva_and_kva_stack_on_top_of_the_baselines(demo):
 
 def test_controls_pass_on_the_demo(demo):
     v = demo["validation"]
-    assert len(v) == 8 and (v["status"] == "pass").all(), v.to_string()
+    assert len(v) == 10 and (v["status"] == "pass").all(), v.to_string()
 
 
 def test_controls_hold_on_seasoned_and_ois_trades():

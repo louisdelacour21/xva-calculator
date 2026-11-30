@@ -6,7 +6,7 @@
 
 Vectorised Hull-White 1F Monte Carlo engine: collateralised exposure profiles, CVA/DVA/FVA,
 synthetic initial margin that still works when trade data is missing, MVA and KVA, pre-trade incremental CVA,
-sensitivities, and eight controls recomputed on every run. Validated against QuantLib and the closed-form swaption price.
+sensitivities, a CRIF-style sensitivities export, and ten controls recomputed on every run. Validated against QuantLib and the closed-form swaption price.
 
 ## Progress
 
@@ -21,7 +21,7 @@ sensitivities, and eight controls recomputed on every run. Validated against Qua
 | 6 | PIT backtest, convergence, P/Q study | done |
 | 7 | Streamlit, GIF; report, README, LinkedIn | done |
 | 8 | Interactive app: typed inputs, CSV/Excel upload, editable trades and market data, capital and stress tabs | done |
-| 9 | Synthetic initial margin with a missing-data waterfall, MVA, KVA, run controls, baseline comparison, run log, one-page report; side navigation, night mode | done |
+| 9 | Synthetic initial margin with a missing-data waterfall, CRIF-style sensitivities export, MVA, KVA, run controls, baseline comparison, run log, one-page report; side navigation, night mode | done |
 
 ## Demo (`app.py`)
 
@@ -69,6 +69,32 @@ book, clone the repository and run it on your machine. `XVA_MAX_MB` raises the m
 
 Validation report: [`report/validation.pdf`](report/validation.pdf) (self-review, limitations, recommendations).
 AI-assisted review of the maths and market conventions: [`REVIEW.md`](REVIEW.md). No independent human review yet.
+
+## Desk version for in-house use (`app_enterprise.py`, `lancer.bat`)
+
+A guided version of the same engine for a risk team: five steps that open in order, and every result can be
+re-run outside the app.
+
+| Step | What it does |
+|---|---|
+| 1. Data | Template, demo data or your files (same formats as above); rows read per table, trades preview |
+| 2. Check | Netting set; every problem with its row and column, or each input next to how it was read |
+| 3. Run | Precision (Quick 2,000 / Standard 10,000 / High 50,000 paths), optional stress and sensitivities, advanced settings |
+| 4. Results | XVA, initial margin (not ISDA SIMM®), capital, stress, sensitivities, controls |
+| 5. Exports | Results workbook, one-page report, CRIF-style file, inputs of the run, Python code of the whole run |
+
+**Download the Python code** sits under each result. The zip holds the engine (`src/xva`), the market files, the inputs
+of this run (`inputs.json`), the figures shown (`expected.json`) and `run.py`. `python run.py` recomputes the result on
+the same seed, writes it to Excel or CSV and compares every figure with the app (relative tolerance 1e-6): it prints
+`All figures match the app.` and exits 0, or lists the figures that differ and exits 1. A reviewer can rerun any number
+without the app.
+
+On Windows, double-click `lancer.bat`: it installs the packages on first start, then opens the app on
+`http://localhost:8533`, on this computer only, so no data leaves it. Elsewhere:
+
+```bash
+streamlit run app_enterprise.py --server.address localhost
+```
 
 ## Curves and the project 09 plug-in (`src/xva/market.py`)
 
@@ -170,8 +196,8 @@ What is known of a position sets how it is margined:
 | Level | Known | Method |
 |---|---|---|
 | 1 | Full terms | Exact ladder of the trade, by revaluation |
-| 2 | DV01 | Unsigned ladder on the 6M curve, split linearly at maturity; without a maturity, on the vertex with the highest risk weight |
-| 3 | Notional and maturity | Same, with DV01 = notional × annuity × 1 bp |
+| 2 | DV01 | The par EURIBOR 6M swap of that maturity, revalued on both curves and scaled to the DV01; without a maturity, the DV01 on the vertex with the highest risk weight |
+| 3 | Notional and maturity | The same par swap at that notional, revalued |
 | 4 | Notional only | BCBS-IOSCO schedule (MGN20.16), worst bucket 4%, added without offset |
 
 A blank direction gives a range, because the margin K is a norm: central `√(k² + ΣK(uᵢ)²)`, the root mean square over
@@ -183,14 +209,27 @@ known about them, which prices the missing data on that book, and backtests the 
 - KVA: capital profile `capital_profile` (SA-CCR and reduced BA-CVA on the mean future value), then `xva.kva` at the hurdle rate (10% by default).
 - **Total XVA stays CVA − DVA + FCA − FBA**; "XVA including MVA and KVA" is shown next to it. Pre-trade and stress do not cover MVA and KVA.
 
-Demo netting set, 10,000 paths: margin 8.37 M€ (7.89 to 8.83 M€), of which 80.7% on full terms; MVA 406.2 k€; KVA 999.2 k€;
+Demo netting set, 10,000 paths: margin 8.38 M€ (7.88 to 8.84 M€), of which 80.6% on full terms; MVA 406.3 k€; KVA 999.2 k€;
 XVA including MVA and KVA 1,941.5 k€. Same trades margined on notional only: +143%, which is the cost of not knowing them.
+
+## CRIF-style sensitivities file (`src/xva/crif.py`)
+
+The margin page downloads the sensitivities as a CRIF-style CSV, the file a bank sends to its SIMM calculator: one row per
+trade, sub-curve (`OIS`, `Libor6m`) and vertex (`2w` to `30y`), `RiskType = Risk_IRCurve`, `Qualifier = EUR`, amounts in EUR per
++1 bp. Trades are revalued vertex by vertex; positions known in part come as the par swap they are margined as; notional-only
+positions are `Schedule` rows with `RiskType = Notional`; a position of unknown direction has no signed sensitivity, so it is left
+out and named. A `Basis` column says how each row was obtained. Column names follow the industry format, the file holds no ISDA
+parameter, so a licensed user can feed it to an official calculator.
+
+Two run controls use it: the file read back alone (`crif_margin`) gives the engine's central margin to the cent, and its deltas
+explain the full-revaluation P&L of the worst 10-day move of the ECB history to within 10%, the rest being convexity.
+EUR only, no `AmountUSD` column: the engine has no FX rate.
 
 ## Run controls and audit trail (`live_checks`, `src/xva/pipeline.py`, `src/xva/onepager.py`)
 
-Every run recomputes eight checks on its own numbers, on the Controls page and in the exports: discount factors against the
+Every run recomputes ten checks on its own numbers, on the Controls page and in the exports: discount factors against the
 curve, martingale of the MtM against the PV of later cash flows, CDS repricing, calibration error, Euler sum, CVA standard error,
-margin correlation matrix, margin backtest. A failed check shows a warning on Results.
+margin correlation matrix, margin backtest, CRIF read-back and CRIF P&L explain. A failed check shows a warning on Results.
 
 - Run ID: hash of the inputs, so the same inputs give the same ID whatever the date. Engine hash: hash of the code in `src/xva`.
 - Baseline: pin a run, change an input, press Run: every headline figure moves side by side with the list of inputs that differ.
@@ -287,7 +326,7 @@ pip install -e .[test]
 pytest
 ```
 
-164 tests, about 2.5 min on a PC:
+173 tests, about 2.5 min on a PC plus about 10 min for the desk version (its code zips each run a full simulation):
 - HW1F: martingale `E[D] = P(0, t)`, moments of `x` and `∫x`, forward ZC consistency, ZC option and
   Jamshidian swaption against QuantLib 1.44, Jamshidian against Monte Carlo in multi-curve, parity,
   Q and P calibrations recovering a known σ, project 09 adapter.
@@ -314,3 +353,5 @@ pytest
   inputs and not the clock, baseline and input diff, report self-contained with user text escaped.
 - App (`streamlit.testing`): first load, typed numbers, a changed input waits for Run, CSA off, stress, sensitivities,
   preset then reset, margin page, controls and baseline. File upload, night mode and the side menu need a real browser, so they were tested by hand with Playwright.
+- Desk version: the five steps open in order, results and exports on the demo; each code zip re-runs on its own
+  (`python run.py` matches the app) and catches a changed figure.

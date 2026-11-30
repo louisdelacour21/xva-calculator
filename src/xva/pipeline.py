@@ -14,7 +14,8 @@ import pandas as pd
 
 from .exposure import exposure, grid
 from .hw1f import HW1F, calibrate_q, hw_normal_vol
-from .initial_margin import backtest, data_levels, im_profile, ladder, synthetic_im
+from .crif import crif, crif_margin, explain
+from .initial_margin import backtest, data_levels, im_profile, ladder, moves, synthetic_im
 from .inputs import InputError, excel
 from .market import Market, ZeroCurve
 from .products import cube_mtm, par_rate, swap, value
@@ -140,9 +141,15 @@ def _margin(ctx, cfg, V, V0s, sim, credit, without) -> dict:
     sign = np.array([1, -1, 1, -1, 1])
     what_if.loc[len(what_if)] = ["Total", sign @ what_if["without IM"], sign @ what_if["with IM (central)"]]
     what_if["change"] = what_if["with IM (central)"] - what_if["without IM"]
+    s, history = ladder(trades, market), full_history()
+    book, left_out = crif(trades, positions, market, p)
+    d = moves(history)
+    worst = d.iloc[int(np.argmax(np.abs(d.to_numpy() @ s.sum(0))))]
     return im | {"levels": data_levels(trades, market, p, V0s), "profile": profile, "mva": charge, "what-if": what_if,
-                 "backtest": backtest(ladder(trades, market), p, full_history()), "source": p["source"], "phi": p["phi"],
-                 "threshold": p["threshold"]}
+                 "backtest": backtest(s, p, history), "source": p["source"], "phi": p["phi"], "threshold": p["threshold"],
+                 "crif": book, "crif left out": left_out, "crif margin": crif_margin(book, p),
+                 "crif target": synthetic_im(trades, [q for q in positions if q["name"] not in left_out], market, p)["central"],
+                 "explain": explain(trades, market, worst.to_numpy()) | {"date": worst.name}}
 
 
 def run_id(cfg: dict) -> str:
@@ -214,6 +221,13 @@ def run(cfg: dict) -> dict:
         checks.append(f"calibration misses a swaption by {np.abs(fit['error (bp)']).max():.1f} bp: one σ cannot fit these vols")
     validation = live_checks(trades, market, sim, V, credit, bare, float(table["Euler CVA"].sum()), fit, cfg["sigma"], xva["CVA"],
                              cfg["im"]["rho"], margin["backtest"])
+    gap = abs(margin["crif margin"] - margin["crif target"])
+    validation.loc[len(validation)] = ["CRIF read back gives the engine's margin on the same positions", f"{gap:,.4f} EUR", "0.01 EUR",
+                                       "pass" if gap <= 0.01 else "FAIL"]
+    e = margin["explain"]
+    share = abs(e["unexplained"]) / abs(e["revalued"]) if e["revalued"] else 0.0
+    validation.loc[len(validation)] = ["CRIF deltas explain the worst historical 10-day P&L", f"{share:.2%} unexplained", "10%",
+                                       "pass" if share <= 0.10 else "FAIL"]
     r = {
         "V0": V0, "xva": xva, "profiles": profiles, "EEPE": expo["EEPE"], "peak PFE": float(expo["PFE"].max()),
         "trades": table, "diversification": diversification, "pretrade": _pretrade(ctx, V, V0, sim, credit) if ctx["candidates"] else None,
@@ -312,7 +326,7 @@ def results_workbook(r: dict, stress: pd.DataFrame | None = None, sens: pd.DataF
               "Pre-trade": r["pretrade"], "CS01": r["cs01"], "Sensitivities": sens, "Stress": stress,
               "Capital": pd.DataFrame({"measure": list(r["capital"]), "value": [float(v) for v in r["capital"].values()]}),
               "Initial margin": pd.DataFrame(margin, columns=["measure", "value"]), "IM ladder": im["ladder"], "IM positions": im["positions"],
-              "IM coverage": im["coverage"], "IM data levels": im["levels"], "IM what-if": im["what-if"], "IM profile": im["profile"].reset_index(),
+              "IM coverage": im["coverage"], "IM data levels": im["levels"], "IM what-if": im["what-if"], "CRIF": im["crif"], "IM profile": im["profile"].reset_index(),
               "KVA profile": r["kva"]["profile"].reset_index(), "Model fit": r["fit"], "Checks": pd.DataFrame({"check": r["checks"]}),
               "Controls": r["validation"], "Run log": pd.DataFrame(log or [r["audit"]])}
     return excel({k: v for k, v in sheets.items() if v is not None and len(v)})

@@ -9,11 +9,5 @@ python -c "import streamlit, scipy, openpyxl" 2>nul || (
     exit /b 1
   )
 )
-rem Blue palette set here, not in .streamlit/config.toml: that file also styles app.py, the public demo
-python -m streamlit run app_enterprise.py --server.address localhost --server.port 8533 --browser.gatherUsageStats false ^
-  --theme.primaryColor "#0046AD" ^
-  --theme.light.primaryColor "#0046AD" --theme.light.backgroundColor "#FFFFFF" ^
-  --theme.light.secondaryBackgroundColor "#EEF3FA" --theme.light.textColor "#001C45" ^
-  --theme.dark.primaryColor "#ABC6EF" --theme.dark.backgroundColor "#001C45" ^
-  --theme.dark.secondaryBackgroundColor "#002A68" --theme.dark.textColor "#EEF3FA" %*
+python -m streamlit run app_enterprise.py --server.address localhost --server.port 8533 --browser.gatherUsageStats false %*
 if not defined LANCER_NO_PAUSE pause

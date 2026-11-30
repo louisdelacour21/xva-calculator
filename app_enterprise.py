@@ -1,4 +1,4 @@
-"""XVA desk: the same engine as app.py in five guided steps, Excel in, results and the Python behind each one out.
+"""XVA desk: the same engine as app_workstation.py in five guided steps, Excel in, results and the Python behind each one out.
 
   lancer.bat          (or: streamlit run app_enterprise.py)
 Started this way, everything runs on this computer: no data leaves it."""
@@ -13,7 +13,7 @@ SRC = str(Path(__file__).parent / "src")
 if SRC not in sys.path:
     sys.path.insert(0, SRC)
 stamp = max(f.stat().st_mtime_ns for f in Path(SRC, "xva").glob("*.py"))
-if getattr(sys.modules.get("xva"), "stamp", None) != stamp:  # same purge as app.py: new engine files, fresh modules
+if getattr(sys.modules.get("xva"), "stamp", None) != stamp:  # same purge as app_workstation.py: new engine files, fresh modules
     for name in [m for m in sys.modules if m.split(".")[0] == "xva"]:
         del sys.modules[name]
     import xva
@@ -29,6 +29,7 @@ PRECISION = {"Quick": 2_000, "Standard": 10_000, "High": 50_000}
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 col = st.column_config
 ss = st.session_state
+ONLINE = "streamlit.app" in (st.context.url or "")  # the public demo: visitors start from the demo data
 
 st.set_page_config(page_title="XVA desk", page_icon=":material/account_balance:", layout="wide")
 st.html(f"""<style>
@@ -89,17 +90,17 @@ def errors_box(errors: list, title: str):
 
 
 if "step" not in ss:
-    ss.step, ss.tables, ss.settings, ss.source, ss.done, ss.uploads = 0, None, default_settings(), None, None, 0
+    ss.step, ss.desk_tables, ss.desk_settings, ss.source, ss.done, ss.uploads = 0, None, default_settings(), None, None, 0
 
 # Inputs as they stand, checked on every rerun: each step sees the same verdict
-books = sorted({str(v) for v in ss.tables["trades"]["netting_set"].dropna() if str(v).strip()}) if ss.tables else []
+books = sorted({str(v) for v in ss.desk_tables["trades"]["netting_set"].dropna() if str(v).strip()}) if ss.desk_tables else []
 cfg, errors = None, []
-if ss.tables:
+if ss.desk_tables:
     try:
-        cfg = build_config(ss.tables, ss.settings, ss.get("book") if ss.get("book") in books else (books[0] if books else None))
+        cfg = build_config(ss.desk_tables, ss.desk_settings, ss.get("book") if ss.get("book") in books else (books[0] if books else None))
     except InputError as e:
         errors = e.errors
-open_upto = 0 if not ss.tables else 1 if cfg is None else 4 if ss.done else 2
+open_upto = 0 if not ss.desk_tables else 1 if cfg is None else 4 if ss.done else 2
 
 with st.container(key="masthead"):
     st.html('<p class="title">XVA desk</p><p class="sub">CVA, DVA, FVA, MVA and KVA of a netting set of EUR swaps. '
@@ -120,37 +121,40 @@ if ss.step == 0:
     a, b = st.columns(2, gap="large")
     with a:
         st.download_button("Download the Excel template", lambda: workbook(default_tables(), default_settings(), readme=True),
-                           "xva_input_template.xlsx", XLSX, on_click="ignore", icon=":material/download:", type="primary", width="stretch")
-        if st.button("Use the demo data instead", icon=":material/science:", width="stretch"):
-            ss.tables, ss.settings, ss.source, ss.done, ss.notes, ss.upload_errors = default_tables(), default_settings(), "demo data (synthetic)", None, [], []
+                           "xva_input_template.xlsx", XLSX, on_click="ignore", icon=":material/download:", type="secondary" if ONLINE else "primary", width="stretch")
+        if st.button("Use the demo data instead", icon=":material/science:", type="primary" if ONLINE else "secondary", width="stretch"):
+            ss.desk_tables, ss.desk_settings, ss.source, ss.done, ss.desk_notes, ss.desk_upload_errors = default_tables(), default_settings(), "demo data (synthetic)", None, [], []
             st.rerun()
     with b:
         uploads = st.file_uploader("Upload your workbook or CSV files", type=["xlsx", "xlsm", "csv", "txt"], accept_multiple_files=True,
                                    key=f"files_{ss.uploads}")
+        if ONLINE:
+            st.caption("Public demo on a shared free server: files are read in memory and never stored. "
+                       "For a confidential book, run lancer.bat on your own computer.")
     if uploads:
         try:
             tables, settings, notes = load_files([(f.name, f.getvalue()) for f in uploads])
         except InputError as e:
-            ss.upload_errors = e.errors  # a refused file changes nothing
+            ss.desk_upload_errors = e.errors  # a refused file changes nothing
         else:
             base = default_tables()
             if "trades" in tables and "positions" not in tables:  # the demo positions would inflate the margin of the uploaded book
                 base["positions"] = base["positions"].iloc[0:0]
-            ss.tables, ss.settings, ss.done, ss.upload_errors = base | tables, default_settings() | settings, None, []
-            ss.source, ss.notes = ", ".join(f.name for f in uploads), notes
+            ss.desk_tables, ss.desk_settings, ss.done, ss.desk_upload_errors = base | tables, default_settings() | settings, None, []
+            ss.source, ss.desk_notes = ", ".join(f.name for f in uploads), notes
         ss.uploads += 1
         st.rerun()
-    if ss.get("upload_errors"):
-        errors_box(ss.upload_errors, "This file was not loaded. Fix these lines and upload it again:")
-    if ss.tables:
+    if ss.get("desk_upload_errors"):
+        errors_box(ss.desk_upload_errors, "This file was not loaded. Fix these lines and upload it again:")
+    if ss.desk_tables:
         st.success(f"Loaded: {ss.source}.")
-        for note in ss.get("notes", []):
+        for note in ss.get("desk_notes", []):
             st.caption(note)
-        st.dataframe(pd.DataFrame([{"table": k, "rows": len(v)} for k, v in ss.tables.items()]), hide_index=True, width=320)
-        with st.expander(f"Trades ({len(ss.tables['trades'])})", expanded=True):
-            show(ss.tables["trades"], 2)
+        st.dataframe(pd.DataFrame([{"table": k, "rows": len(v)} for k, v in ss.desk_tables.items()]), hide_index=True, width=320)
+        with st.expander(f"Trades ({len(ss.desk_tables['trades'])})", expanded=True):
+            show(ss.desk_tables["trades"], 2)
         a, b, _ = st.columns([1, 1, 2])
-        a.download_button("Download these inputs (Excel)", lambda: workbook(ss.tables, ss.settings), "xva_inputs.xlsx", XLSX,
+        a.download_button("Download these inputs (Excel)", lambda: workbook(ss.desk_tables, ss.desk_settings), "xva_inputs.xlsx", XLSX,
                           on_click="ignore", icon=":material/download:", width="stretch")
         b.button("Next: check", type="primary", icon=":material/arrow_forward:", on_click=go, args=(1,), width="stretch")
 
@@ -166,14 +170,14 @@ elif ss.step == 1:
         st.success(f"All {len(cfg['trades'])} trade(s) read correctly" + (f", {len(cfg['candidates'])} candidate(s) to price." if cfg["candidates"] else "."))
         for w in cfg["warnings"]:
             st.warning(w)
-        s = ss.settings
+        s = ss.desk_settings
         csa = (f"yes: thresholds {money(s['threshold_counterparty'])} / {money(s['threshold_bank'])}, MTA {money(s['mta'])}, "
                f"margin period {s['mpor_days']} business days") if s["csa_enabled"] else "no: uncollateralised"
         show(pd.DataFrame({"input": ["Valuation date", "Netting set", "Collateral (CSA)", "Counterparty", "Curves", "Stress scenarios",
                                      "Positions outside the trade list"],
                            "as read": [cfg["valuation_date"], ss.get("book") or "all trades", csa,
                                        f"{s['sector']}, {s['quality']}, recovery {s['counterparty_recovery_pct']:g}%",
-                                       f"{len(ss.tables['curves'])} pillars (€STR and EURIBOR 6M)", str(len(ss.tables["stress"])),
+                                       f"{len(ss.desk_tables['curves'])} pillars (€STR and EURIBOR 6M)", str(len(ss.desk_tables["stress"])),
                                        str(len(cfg["positions"]))]}))
         st.button("Next: run", type="primary", icon=":material/arrow_forward:", on_click=go, args=(2,))
 
@@ -183,19 +187,19 @@ elif ss.step == 2:
     precision = st.segmented_control("Precision", list(PRECISION), default="Standard", key="precision",
                                      help="Number of simulated paths. More paths, smaller Monte Carlo error, longer run.")
     st.caption(f"{PRECISION[precision or 'Standard']:,} simulated paths. The standard error of each figure is shown with the results.")
-    with_stress = st.checkbox(f"Stress test ({len(ss.tables['stress'])} scenario(s) from your file)", value=len(ss.tables["stress"]) > 0,
-                              disabled=not len(ss.tables["stress"]), help="Full revaluation per scenario: about one run each.")
+    with_stress = st.checkbox(f"Stress test ({len(ss.desk_tables['stress'])} scenario(s) from your file)", value=len(ss.desk_tables["stress"]) > 0 and not ONLINE,
+                              disabled=not len(ss.desk_tables["stress"]), help="Full revaluation per scenario: about one run each.")
     with_sens = st.checkbox("Sensitivities per curve pillar", help="About 14 extra runs: bump each pillar by 1 bp, then the vols by 1%.")
     with st.expander("Advanced settings"):
         a, b, c = st.columns(3)
-        seed = a.number_input("Random seed", *map(int, SETTINGS["seed"]), int(ss.settings["seed"]), help="Same seed, same figures.")
-        step_m = b.number_input("Time step (months)", *map(int, SETTINGS["grid_step_months"]), int(ss.settings["grid_step_months"]))
-        pfe = c.number_input("PFE level (%)", *map(float, SETTINGS["pfe_level_pct"]), float(ss.settings["pfe_level_pct"]), 0.5)
+        seed = a.number_input("Random seed", *map(int, SETTINGS["seed"]), int(ss.desk_settings["seed"]), help="Same seed, same figures.")
+        step_m = b.number_input("Time step (months)", *map(int, SETTINGS["grid_step_months"]), int(ss.desk_settings["grid_step_months"]))
+        pfe = c.number_input("PFE level (%)", *map(float, SETTINGS["pfe_level_pct"]), float(ss.desk_settings["pfe_level_pct"]), 0.5)
     if st.button("Run", type="primary", icon=":material/play_arrow:"):
-        ss.settings |= {"paths": PRECISION[precision or "Standard"], "seed": int(seed), "grid_step_months": int(step_m), "pfe_level_pct": pfe}
+        ss.desk_settings |= {"paths": PRECISION[precision or "Standard"], "seed": int(seed), "grid_step_months": int(step_m), "pfe_level_pct": pfe}
         try:
-            config = build_config(ss.tables, ss.settings, ss.get("book") if ss.get("book") in books else (books[0] if books else None))
-            scenarios = parse_stress(ss.tables["stress"]) if with_stress else None
+            config = build_config(ss.desk_tables, ss.desk_settings, ss.get("book") if ss.get("book") in books else (books[0] if books else None))
+            scenarios = parse_stress(ss.desk_tables["stress"]) if with_stress else None
         except InputError as e:
             errors_box(e.errors, "These inputs cannot run:")
             st.stop()
@@ -208,7 +212,7 @@ elif ss.step == 2:
                     stress_cached(key, json.dumps(scenarios), stamp)
             if with_sens:
                 with st.spinner("Bumping and revaluing..."):
-                    sens_cached(key, min(config["paths"], 4_000), stamp)  # ~14 revaluations: same cap as app.py's default
+                    sens_cached(key, min(config["paths"], 4_000), stamp)  # ~14 revaluations: same cap as the workstation default
         except Exception as e:  # numbers only the engine can reject: say which, keep the inputs
             st.error(f"The calculation failed: {e}")
             st.stop()
@@ -300,7 +304,7 @@ else:
                                "text/csv", on_click="ignore", icon=":material/list_alt:", width="stretch",
                                help=IM_LABEL + ".")
         with b:
-            st.download_button("Inputs of this run (Excel)", lambda: workbook(ss.tables, ss.settings), f"xva_inputs_{ss.run_id}.xlsx", XLSX,
+            st.download_button("Inputs of this run (Excel)", lambda: workbook(ss.desk_tables, ss.desk_settings), f"xva_inputs_{ss.run_id}.xlsx", XLSX,
                                on_click="ignore", icon=":material/upload_file:", width="stretch", help="Upload it in step 1 to rerun the same inputs.")
             code_button("xva", config, r, label="Python code of the whole run")
         st.caption(f"Computed {r['audit']['computed (UTC)']} UTC in {r['seconds']:.1f} s.")

@@ -7,7 +7,7 @@ AppTest = pytest.importorskip("streamlit.testing.v1").AppTest
 
 @pytest.fixture(scope="module")
 def app():
-    return AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=240).run()
+    return AppTest.from_file(str(Path(__file__).parents[1] / "app_workstation.py"), default_timeout=240).run()
 
 
 def metric(at, label):

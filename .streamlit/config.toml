@@ -1,19 +1,19 @@
-# Two palettes: the sidebar button and the Settings menu switch between them, the first visit follows the system.
+# Two palettes, Bocconi blues: the sidebar button and the Settings menu switch between them, the first visit follows the system.
 [theme]
-primaryColor = "#2a78d6"
+primaryColor = "#0046AD"
 baseRadius = "small"
 
 [theme.light]
-primaryColor = "#2a78d6"
-backgroundColor = "#fcfcfb"
-secondaryBackgroundColor = "#f3f2ef"
-textColor = "#0b0b0b"
+primaryColor = "#0046AD"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EEF3FA"
+textColor = "#001C45"
 
 [theme.dark]
-primaryColor = "#2a78d6"
-backgroundColor = "#101114"
-secondaryBackgroundColor = "#1a1c20"
-textColor = "#e8e6e1"
+primaryColor = "#ABC6EF"
+backgroundColor = "#001C45"
+secondaryBackgroundColor = "#002A68"
+textColor = "#EEF3FA"
 
 [server]
 maxUploadSize = 10

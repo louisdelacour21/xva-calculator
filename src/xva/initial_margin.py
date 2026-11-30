@@ -7,8 +7,9 @@ their official numbers in the im_params table.
 
 What is known of a position sets how it is margined:
     1. full terms: exact ladder of the trade, by revaluation;
-    2. DV01: unsigned ladder on the 6M curve at maturity (no maturity: on the vertex with the highest risk weight);
-    3. notional and maturity: same, with DV01 = notional × annuity;
+    2. DV01 and maturity: a par EURIBOR 6M swap of that maturity, revalued, scaled to the DV01 (no maturity: the DV01
+       on the 6M vertex with the highest risk weight);
+    3. notional and maturity: the same par swap at that notional;
     4. notional only: BCBS-IOSCO schedule, worst bucket, without offset.
 A blank direction gives a range, because the margin K is a norm: central = √(k² + Σ K(u_i)²), the root mean square over
 independent signs; high = k + K(Σu) and low = max(k - K(Σu), 0), triangle inequalities that need correlations ≥ 0.
@@ -20,7 +21,7 @@ import pandas as pd
 
 from .hw1f import HW1F
 from .market import ROOT, Market
-from .products import aged, schedule, value
+from .products import aged, schedule, swap, value
 from .risk import rate_shock, triangle
 
 VERTICES = np.array([14 / 365, 1 / 12, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 15.0, 20.0, 30.0])
@@ -89,19 +90,24 @@ def _known_coupons(trades, market: Market) -> list:
     return out
 
 
-def ladder(trades, market: Market) -> np.ndarray:
-    """2 × 12 one-sided sensitivities in euros per +1 bp: row 0 €STR, row 1 EURIBOR 6M.
+def trade_ladders(trades, market: Market) -> np.ndarray:
+    """n × 2 × 12 one-sided sensitivities per trade in euros per +1 bp: row 0 €STR, row 1 EURIBOR 6M.
     shortcut: zero-rate bumps, consistent with parameters calibrated on zero rates; official SIMM uses market-rate PV01,
     upgrade by bumping par quotes and re-bootstrapping before using licensed parameters."""
-    s = np.zeros((len(CURVES), len(VERTICES)))
+    s = np.zeros((len(trades), len(CURVES), len(VERTICES)))
     if not trades:
         return s
     trades = _known_coupons(trades, market)
-    v0 = _pv(trades, market).sum()
+    v0 = _pv(trades, market)
     for i, curve in enumerate(CURVES):
         for k in range(len(VERTICES)):
-            s[i, k] = _pv(trades, rate_shock(market, triangle(k, VERTICES), 1e-4, only=curve)).sum() - v0
+            s[:, i, k] = _pv(trades, rate_shock(market, triangle(k, VERTICES), 1e-4, only=curve)) - v0
     return s
+
+
+def ladder(trades, market: Market) -> np.ndarray:
+    """2 × 12 sensitivities of the netting set, the sum of the trade ladders."""
+    return trade_ladders(trades, market).sum(0)
 
 
 def _annuity(T: float, market: Market) -> float:
@@ -109,23 +115,31 @@ def _annuity(T: float, market: Market) -> float:
     return float(np.diff(np.r_[0.0, dates]) @ market.estr(dates))
 
 
-def _mapped(dv01: float, T: float | None, p: dict) -> np.ndarray:
-    """Unsigned ladder of a DV01 on the 6M curve: at maturity, where a par swap's par delta sits, linear between the two
-    closest vertices; without a maturity, on the vertex with the highest risk weight."""
+def _equivalent(T: float, market: Market, dv01: float | None = None, notional: float | None = None) -> np.ndarray:
+    """Ladder of a payer par EURIBOR 6M swap starting today with maturity T, revalued like a trade, scaled to the DV01
+    or the notional: a position known in part is priced as the plain swap it most likely is, on both curves."""
+    tr = swap("equivalent", "irs", 1, 1e6, 0.0, 0.0, T)
+    a = _pv([tr], market)[0]
+    par = a / (a - _pv([replace(tr, K=1.0)], market)[0])  # PV is linear in K: PV(K) = a - (a - PV(1)) K
+    s = ladder([replace(tr, K=par)], market)
+    return s * (dv01 / s.sum() if dv01 is not None else notional / 1e6)
+
+
+def _mapped(dv01: float, p: dict) -> np.ndarray:
+    """A DV01 without a maturity: on the 6M vertex with the highest risk weight."""
     s = np.zeros((len(CURVES), len(VERTICES)))
-    weights = np.eye(len(VERTICES))[int(np.argmax(p["rw"]))] if T is None else [np.interp(T, VERTICES, e) for e in np.eye(len(VERTICES))]
-    s[1] = dv01 * np.asarray(weights)
+    s[1, int(np.argmax(p["rw"]))] = dv01
     return s
 
 
 def _position(q: dict, market: Market, p: dict) -> tuple:
-    """(data level, unsigned DV01, unsigned ladder) of a position; level 4 has neither."""
-    if q["dv01"] is not None:
-        return 2, q["dv01"], _mapped(q["dv01"], q["maturity"], p)
+    """(data level, unsigned DV01, payer-oriented ladder) of a position; level 4 has neither."""
     if q["maturity"] is None:
-        return 4, None, None
-    dv01 = q["notional"] * _annuity(q["maturity"], market) * 1e-4
-    return 3, dv01, _mapped(dv01, q["maturity"], p)
+        return (2, q["dv01"], _mapped(q["dv01"], p)) if q["dv01"] is not None else (4, None, None)
+    if q["dv01"] is not None:
+        return 2, q["dv01"], _equivalent(q["maturity"], market, dv01=q["dv01"])
+    s = _equivalent(q["maturity"], market, notional=q["notional"])
+    return 3, float(s.sum()), s
 
 
 # --- Aggregation ------------------------------------------------------------------------------------------------
@@ -180,7 +194,7 @@ def synthetic_im(trades, positions, market: Market, p: dict) -> dict:
             if q["side"] is None:
                 g[1].append(s)
                 g[4] += 1
-                blank += s[1]
+                blank += s.sum(0)
             else:
                 g[0] = g[0] + q["side"] * s
                 signed += q["side"] * s
@@ -205,8 +219,8 @@ def data_levels(trades, market: Market, p: dict, V0s) -> pd.DataFrame:
     frozen = _known_coupons(trades, market)
     dv01 = _pv(frozen, rate_shock(market, np.ones_like, 1e-4)) - _pv(frozen, market)
     annuity = [_annuity(tr.maturity, market) for tr in trades]
-    proxy = [tr.nominal * a * 1e-4 for tr, a in zip(trades, annuity)]
-    signed = lambda x, sides: sum(sd * _mapped(abs(v), tr.maturity, p) for v, sd, tr in zip(x, sides, trades))
+    by_dv01 = [np.sign(v) * _equivalent(tr.maturity, market, dv01=abs(v)) for v, tr in zip(dv01, trades)]
+    by_notional = [_equivalent(tr.maturity, market, notional=tr.nominal) for tr in trades]
     nominal = sum(tr.nominal for tr in trades)
     # shortcut: "duration" of MGN20.16 taken as the annuity of the remaining life on €STR, the text does not define it further
     gross = sum(tr.nominal * _schedule_rate(a) for tr, a in zip(trades, annuity))
@@ -214,11 +228,10 @@ def data_levels(trades, market: Market, p: dict, V0s) -> pd.DataFrame:
     ngr = max(float(np.sum(V0s)), 0.0) / rc if rc > 0 else 1.0
     zeros = np.zeros((len(CURVES), len(VERTICES)))
     rows = [("Full terms", "Exact ladder, by revaluation", _range(ladder(trades, market), [], 0.0, p)),
-            ("DV01, maturity, direction", "True DV01 placed at maturity", _range(signed(dv01, np.sign(dv01)), [], 0.0, p)),
-            ("Notional, maturity, direction", "DV01 = notional × annuity, at maturity",
-             _range(signed(proxy, [tr.side for tr in trades]), [], 0.0, p)),
-            ("Notional, maturity", "Same, each direction unknown: range",
-             _range(zeros, [_mapped(v, tr.maturity, p) for v, tr in zip(proxy, trades)], 0.0, p)),
+            ("DV01, maturity, direction", "Par swap scaled to the true DV01, revalued", _range(sum(by_dv01, zeros), [], 0.0, p)),
+            ("Notional, maturity, direction", "Par swap of that notional and maturity, revalued",
+             _range(sum((tr.side * s for tr, s in zip(trades, by_notional)), zeros), [], 0.0, p)),
+            ("Notional, maturity", "Same, each direction unknown: range", _range(zeros, by_notional, 0.0, p)),
             ("Notional", "Regulatory schedule, worst bucket, gross", (SCHEDULE_WORST * nominal,) * 3),
             ("Notional, maturity (schedule)", "Regulatory schedule by duration, gross", (gross,) * 3),
             ("Notional, maturity, MtM (schedule)", "Schedule with netting: 0.4 gross + 0.6 NGR gross", (0.4 * gross + 0.6 * ngr * gross,) * 3)]

@@ -70,6 +70,32 @@ book, clone the repository and run it on your machine. `XVA_MAX_MB` raises the m
 Validation report: [`report/validation.pdf`](report/validation.pdf) (self-review, limitations, recommendations).
 AI-assisted review of the maths and market conventions: [`REVIEW.md`](REVIEW.md). No independent human review yet.
 
+## Desk version for in-house use (`app_enterprise.py`, `lancer.bat`)
+
+A guided version of the same engine for a risk team: five steps that open in order, and every result can be
+re-run outside the app.
+
+| Step | What it does |
+|---|---|
+| 1. Data | Template, demo data or your files (same formats as above); rows read per table, trades preview |
+| 2. Check | Netting set; every problem with its row and column, or each input next to how it was read |
+| 3. Run | Precision (Quick 2,000 / Standard 10,000 / High 50,000 paths), optional stress and sensitivities, advanced settings |
+| 4. Results | XVA, initial margin (not ISDA SIMM®), capital, stress, sensitivities, controls |
+| 5. Exports | Results workbook, one-page report, CRIF-style file, inputs of the run, Python code of the whole run |
+
+**Download the Python code** sits under each result. The zip holds the engine (`src/xva`), the market files, the inputs
+of this run (`inputs.json`), the figures shown (`expected.json`) and `run.py`. `python run.py` recomputes the result on
+the same seed, writes it to Excel or CSV and compares every figure with the app (relative tolerance 1e-6): it prints
+`All figures match the app.` and exits 0, or lists the figures that differ and exits 1. A reviewer can rerun any number
+without the app.
+
+On Windows, double-click `lancer.bat`: it installs the packages on first start, then opens the app on
+`http://localhost:8533`, on this computer only, so no data leaves it. Elsewhere:
+
+```bash
+streamlit run app_enterprise.py --server.address localhost
+```
+
 ## Curves and the project 09 plug-in (`src/xva/market.py`)
 
 The engine knows a single interface: a callable `t -> P(0, t)`, `t` in ACT/365F years.
@@ -300,7 +326,7 @@ pip install -e .[test]
 pytest
 ```
 
-164 tests, about 2.5 min on a PC:
+173 tests, about 2.5 min on a PC plus about 10 min for the desk version (its code zips each run a full simulation):
 - HW1F: martingale `E[D] = P(0, t)`, moments of `x` and `∫x`, forward ZC consistency, ZC option and
   Jamshidian swaption against QuantLib 1.44, Jamshidian against Monte Carlo in multi-curve, parity,
   Q and P calibrations recovering a known σ, project 09 adapter.
@@ -327,3 +353,5 @@ pytest
   inputs and not the clock, baseline and input diff, report self-contained with user text escaped.
 - App (`streamlit.testing`): first load, typed numbers, a changed input waits for Run, CSA off, stress, sensitivities,
   preset then reset, margin page, controls and baseline. File upload, night mode and the side menu need a real browser, so they were tested by hand with Playwright.
+- Desk version: the five steps open in order, results and exports on the demo; each code zip re-runs on its own
+  (`python run.py` matches the app) and catches a changed figure.

@@ -1,0 +1,2 @@
+# cmd misreads a batch file with LF line endings
+*.bat text eol=crlf

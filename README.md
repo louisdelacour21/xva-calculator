@@ -68,6 +68,7 @@ then cached). The inputs stay editable and a changed input never overwrites the 
 | Initial margin | Synthetic margin with its low-to-high range, coverage by data level, what the same book gives at each level, margin over the life of the book, MVA, editable parameters |
 | Capital | SA-CCR EAD, SCVA and reduced BA-CVA by sector and credit quality, next to the accounting CVA; capital profile and KVA |
 | Stress | Editable scenarios (rates, vols, counterparty and bank spreads), full revaluation on the same draws |
+| P&L explain | Desk: why each adjustment moved since the previous run (or a sample next day), step by step: time decay, rates, vols, credit, trades and CSA. One input swapped at a time on the same draws, so the steps add up exactly |
 | Controls | Eight checks recomputed on this run, run ID, engine hash, run log of the session |
 | Method | File formats, model, proxies and limitations |
 

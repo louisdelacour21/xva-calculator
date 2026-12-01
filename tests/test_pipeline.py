@@ -180,3 +180,23 @@ def test_one_page_report_is_self_contained_and_escaped(demo):
     assert demo["audit"]["run ID"] in html and "<svg" in html and "not ISDA SIMM" in html
     assert "<script" not in html and "&lt;script&gt;" in html
     assert "http" not in html  # nothing is fetched when it is opened
+
+
+def test_pnl_explain_adds_up_and_puts_each_move_in_its_step():
+    ref = config()
+    cur = pipeline.sample_next_day(ref)
+    table = pipeline.pnl_explain(ref, cur).set_index("step")
+    steps = table.drop(["Reference", "Total change", "Current"])
+    for k in ("CVA", "DVA", "FCA", "FBA", "Total XVA"):
+        assert steps[k].sum() == pytest.approx(table.loc["Total change", k], abs=1e-6)
+        assert table.loc["Current", k] - table.loc["Reference", k] == pytest.approx(table.loc["Total change", k], abs=1e-6)
+    assert steps.loc["Trades and CSA", "CVA"] == 0 and steps.loc["Other settings", "CVA"] == 0  # same trades rolled, same settings
+    assert steps.loc["Credit", "CVA"] > 0  # wider counterparty spreads, more CVA
+    assert steps.loc["Time decay", "CVA"] != 0 and steps.loc["Rates", "CVA"] != 0
+    assert table.loc["Reference", "CVA"] == pytest.approx(run(ref)["xva"]["CVA"][0], rel=1e-9)  # same figure as the full run
+
+
+def test_pnl_explain_of_a_rerun_is_zero():
+    ref = config()
+    table = pipeline.pnl_explain(ref, ref)
+    assert table.drop(columns=["step", "what changes"]).iloc[1:-1].abs().to_numpy().max() == 0

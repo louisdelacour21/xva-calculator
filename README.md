@@ -1,14 +1,36 @@
 # XVA calculator: CVA, DVA, FVA, MVA and KVA of a netting set of EUR swaps
 
-[![Exposure paths from the engine, with EE and PFE](report/figures/exposure_fan.gif)](https://louisdelacour21.github.io/xva-calculator/)
+**[▶ Try the live app](https://xva-calculator-dwrrvgykssdappmhxqokdqu.streamlit.app/)**: press *Use the demo data instead*, then *Run*.
+Nothing to install. If the app has gone to sleep, press *Yes, get this app back up!* and wait about 30 seconds.
 
-**[Live page](https://louisdelacour21.github.io/xva-calculator/)**: the engine runs in your browser, nothing to install (first load ~1 min). The animation shows 120 of the 10,000 simulated paths. **[Full app](https://xva-calculator-dwrrvgykssdappmhxqokdqu.streamlit.app/)**: adds file upload, capital and stress.
+[![The desk: demo data, run, results](report/figures/desk_demo.gif)](https://xva-calculator-dwrrvgykssdappmhxqokdqu.streamlit.app/)
 
-Vectorised Hull-White 1F Monte Carlo engine: collateralised exposure profiles, CVA/DVA/FVA,
-synthetic initial margin that still works when trade data is missing, MVA and KVA, pre-trade incremental CVA,
-sensitivities, a CRIF-style sensitivities export, and ten controls recomputed on every run. Validated against QuantLib and the closed-form swaption price.
+**What it is.** The tool a bank's XVA desk uses to price counterparty risk on a book of interest-rate swaps.
+Load the trades, curves, credit spreads and collateral agreement (CSA) from Excel. The tool simulates 10,000 rate
+scenarios and returns the CVA, DVA, FVA, MVA and KVA. It adds the regulatory capital (SA-CCR, BA-CVA), sensitivities,
+stress tests and the extra cost of a new trade. Each result comes with the Python code that reproduces it.
 
-## Progress
+**Key figures** (demo book: 7 EUR swaps with a CSA, 10,000 paths):
+
+| Mark-to-market | CVA | DVA | FCA | FBA | Total XVA |
+|---|---|---|---|---|---|
+| 5.09 M€ | 446.3 k€ ± 1.3 | 159.5 k€ | 272.8 k€ | 23.5 k€ | 536.1 k€ |
+
+**How it is checked.**
+- Swaps are compared with QuantLib (< 1e-10 of notional) and CDS spreads too (< 0.1 bp).
+- The simulated exposure of a single swap is compared with the closed-form swaption price: 0.46 bp off, below the 0.87 bp standard error.
+- Monte Carlo error falls in N^-0.504, and the rate model is backtested on 22 years of ECB curves.
+- 174 automated tests, plus ten controls recomputed on every run.
+- Full write-up: [`report/validation.pdf`](report/validation.pdf).
+
+**Stack.** Python, NumPy, SciPy and Streamlit, with a Hull-White one-factor Monte Carlo engine. All data is free and
+public (ECB) or synthetic.
+
+Other ways in: the **Workstation** tab of the app holds every input and page, and a
+[browser-only page](https://louisdelacour21.github.io/xva-calculator/) runs the same engine without a server.
+Built by [louisdelacour21](https://louisdelacour21.github.io/).
+
+## Build log
 
 | # | Step | Status |
 |---|------|--------|
@@ -26,7 +48,7 @@ sensitivities, a CRIF-style sensitivities export, and ten controls recomputed on
 ## Demo (`app.py`)
 
 Online: https://xva-calculator-dwrrvgykssdappmhxqokdqu.streamlit.app/ (first load ~1 min if the app was asleep).
-It opens on the **Desk**, the guided five-step version [described below](#desk-version-for-in-house-use-app_enterprisepy-lancerbat): press *Use the demo data*, then follow the steps. The **Workstation** tab at the top holds every page and input of the full calculator (`app_workstation.py`). Locally:
+It opens on the **Desk**, the guided five-step version [described below](#desk-version-for-in-house-use-app_enterprisepy-launchbat): press *Use the demo data*, then follow the steps. The **Workstation** tab at the top holds every page and input of the full calculator (`app_workstation.py`). Locally:
 
 ```bash
 pip install -r requirements.txt
@@ -71,7 +93,7 @@ book, clone the repository and run it on your machine. `XVA_MAX_MB` raises the m
 Validation report: [`report/validation.pdf`](report/validation.pdf) (self-review, limitations, recommendations).
 AI-assisted review of the maths and market conventions: [`REVIEW.md`](REVIEW.md). No independent human review yet.
 
-## Desk version for in-house use (`app_enterprise.py`, `lancer.bat`)
+## Desk version for in-house use (`app_enterprise.py`, `launch.bat`)
 
 A guided version of the same engine for a risk team, and the first page of the online demo: five steps that open in order, and every result can be
 re-run outside the app.
@@ -90,7 +112,7 @@ the same seed, writes it to Excel or CSV and compares every figure with the app 
 `All figures match the app.` and exits 0, or lists the figures that differ and exits 1. A reviewer can rerun any number
 without the app.
 
-On Windows, double-click `lancer.bat`: it installs the packages on first start, then opens the app on
+On Windows, double-click `launch.bat`: it installs the packages on first start, then opens the app on
 `http://localhost:8533`, on this computer only, so no data leaves it. Elsewhere:
 
 ```bash
@@ -327,7 +349,7 @@ pip install -e .[test]
 pytest
 ```
 
-173 tests, about 2.5 min on a PC plus about 10 min for the desk version (its code zips each run a full simulation):
+174 tests, about 2.5 min on a PC plus about 10 min for the desk version (its code zips each run a full simulation):
 - HW1F: martingale `E[D] = P(0, t)`, moments of `x` and `∫x`, forward ZC consistency, ZC option and
   Jamshidian swaption against QuantLib 1.44, Jamshidian against Monte Carlo in multi-curve, parity,
   Q and P calibrations recovering a known σ, project 09 adapter.

@@ -10,4 +10,4 @@ python -c "import streamlit, scipy, openpyxl" 2>nul || (
   )
 )
 python -m streamlit run app_enterprise.py --server.address localhost --server.port 8533 --browser.gatherUsageStats false %*
-if not defined LANCER_NO_PAUSE pause
+if not defined LAUNCH_NO_PAUSE pause

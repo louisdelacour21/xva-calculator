@@ -239,6 +239,62 @@ def run(cfg: dict) -> dict:
     return r | {"audit": _audit(cfg, r)}
 
 
+def _xva_only(cfg: dict) -> dict:
+    """The four adjustments and their total, without the tables, margin and capital of run(): the P&L explain needs six."""
+    ctx = _setup(cfg | {"candidates": []})  # candidates would move the grid between steps
+    market, model, trades = ctx["market"], ctx["model"], ctx["trades"]
+    sim = model.simulate(ctx["t"], cfg["paths"], seed=cfg["seed"])
+    V0 = float(value(trades, model, market, 0.0, 0.0, 1.0)[0].sum())
+    expo = exposure(cube_mtm(trades, model, market, sim).sum(-1), sim["D"], ctx["t"], ctx["base"], V0, ctx["csa"], cfg["pfe_level"])
+    x = adjustments(expo, _credit(cfg, market.estr), V0)
+    return {k: x[k][0] for k in ADJUSTMENTS} | {"Total XVA": V0 - x["Adjusted value"][0]}
+
+
+def roll(trades: list, years: float) -> list:
+    """The same trades seen `years` later: start and maturity move closer, matured ones drop out.
+    shortcut: a coupon that resets during the roll keeps last_fixing (or today's rate if none), fine for a day, not for months."""
+    return [q | {"start": q["start"] - years} for q in trades if q["start"] + q["tenor"] > years]
+
+
+PNL_STEPS = (("Time decay", "the same trades one day older, on the reference market"),
+             ("Rates", "today's €STR and EURIBOR 6M curves"),
+             ("Vols", "today's swaption vols and model parameters"),
+             ("Credit", "today's counterparty and bank spreads, recoveries, funding spread"),
+             ("Trades and CSA", "today's trade list and collateral terms"))
+
+
+def pnl_explain(ref: dict, cur: dict) -> pd.DataFrame:
+    """Change of each adjustment from the reference run to the current one, one market input at a time (sequential
+    substitution) on the same seed and paths, so the steps add up exactly to the total change."""
+    days = (datetime.fromisoformat(cur["valuation_date"]) - datetime.fromisoformat(ref["valuation_date"])).days
+    cfg = ref | {"trades": roll(ref["trades"], days / 365), "valuation_date": cur["valuation_date"]}
+    swaps = ({}, {"curves": cur["curves"]}, {k: cur[k] for k in ("vols", "a", "sigma")}, {"credit": cur["credit"]},
+             {"trades": cur["trades"], "csa": cur["csa"]})
+    levels = [_xva_only(ref)]
+    for change in swaps:
+        cfg = cfg | change
+        levels.append(_xva_only(cfg))
+    levels.append(levels[-1] if cfg == cur else _xva_only(cur))  # anything else: paths, seed, grid step, PFE level
+    rows = [{"step": name, "what changes": what} | {k: levels[i + 1][k] - levels[i][k] for k in levels[0]}
+            for i, (name, what) in enumerate(PNL_STEPS + (("Other settings", "paths, seed, grid step: Monte Carlo noise, not P&L"),))]
+    table = pd.DataFrame(rows)
+    ends = [("Reference", f"run of {ref['valuation_date']}", levels[0]), ("Total change", "", {k: levels[-1][k] - levels[0][k] for k in levels[0]}),
+            ("Current", f"run of {cur['valuation_date']}", levels[-1])]
+    head, total, tail = (pd.DataFrame([{"step": n, "what changes": w} | v]) for n, w, v in ends)
+    return pd.concat([head, table, total, tail], ignore_index=True)
+
+
+def sample_next_day(cfg: dict, rates_bp=3.0, spread_mult=1.05, vol_mult=1.02) -> dict:
+    """A made-up next business day for the demo: curves up, counterparty spreads and vols up, same trades one day older."""
+    today = datetime.fromisoformat(cfg["valuation_date"])
+    days = 3 if today.weekday() == 4 else 1
+    c, k = cfg["curves"], cfg["credit"]
+    return cfg | {"valuation_date": (today + pd.Timedelta(days=days)).date().isoformat(), "trades": roll(cfg["trades"], days / 365),
+                  "curves": c | {n: [r + rates_bp * 1e-4 for r in c[n]] for n in ("estr", "euribor6m")},
+                  "credit": k | {"counterparty_bp": [s * spread_mult for s in k["counterparty_bp"]]},
+                  "vols": [[e, n, v * vol_mult] for e, n, v in cfg["vols"]]}
+
+
 def sensitivity_table(cfg: dict, n: int) -> pd.DataFrame:
     """Deltas per pillar and vega at n paths, with standard errors. Slow: on demand only."""
     market = _market(cfg)

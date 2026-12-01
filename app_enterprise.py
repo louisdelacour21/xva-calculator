@@ -21,7 +21,7 @@ if getattr(sys.modules.get("xva"), "stamp", None) != stamp:  # same purge as app
 from xva.bundle import bundle  # noqa: E402
 from xva.inputs import SETTINGS, InputError, build_config, default_settings, default_tables, load_files, parse_stress, workbook  # noqa: E402
 from xva.onepager import one_pager  # noqa: E402
-from xva.pipeline import IM_LABEL, full_stack, results_workbook, run, sensitivity_table, stress_table  # noqa: E402
+from xva.pipeline import IM_LABEL, full_stack, pnl_explain, results_workbook, run, sample_next_day, sensitivity_table, stress_table  # noqa: E402
 
 NAVY, BLUE, PALE = "#002A68", "#0046AD", "#ABC6EF"
 STEPS = ["Data", "Check", "Run", "Results", "Exports"]
@@ -52,6 +52,11 @@ def run_cached(config: str, stamp: int) -> dict:
 @st.cache_data(max_entries=8, show_spinner=False)
 def stress_cached(config: str, scenarios: str, stamp: int) -> pd.DataFrame:
     return stress_table(json.loads(config), json.loads(scenarios))
+
+
+@st.cache_data(max_entries=8, show_spinner=False)
+def pnl_cached(ref: str, cur: str, stamp: int) -> pd.DataFrame:
+    return pnl_explain(json.loads(ref), json.loads(cur))
 
 
 @st.cache_data(max_entries=8, show_spinner=False)
@@ -216,6 +221,8 @@ elif ss.step == 2:
         except Exception as e:  # numbers only the engine can reject: say which, keep the inputs
             st.error(f"The calculation failed: {e}")
             st.stop()
+        if ss.get("done") and ss.done["config"] != key:
+            ss.desk_previous = ss.done["config"]  # the reference of the P&L explain
         ss.done = {"config": key, "scenarios": json.dumps(scenarios) if scenarios else None,
                    "sens": min(config["paths"], 4_000) if with_sens else None}
         ss.step = 3
@@ -236,7 +243,7 @@ else:
 
     if ss.step == 3:
         x = r["xva"]
-        tab = st.tabs(["XVA", "Initial margin", "Capital", "Stress", "Sensitivities", "Controls"])
+        tab = st.tabs(["XVA", "P&L explain", "Initial margin", "Capital", "Stress", "Sensitivities", "Controls"])
         with tab[0]:
             c = st.columns(3)
             c[0].metric("Mark-to-market", money(r["V0"]))
@@ -261,6 +268,35 @@ else:
             show(r["trades"])
             code_button("xva", config, r)
         with tab[1]:
+            st.caption("Why the XVA moved since a reference run: one input is swapped at a time (time, rates, vols, credit, "
+                       "trades) on the same random paths, so the steps add up exactly to the total change.")
+            prev = ss.get("desk_previous")
+            choices = (["Previous run"] if prev and prev != key else []) + ["Sample next day"]
+            against = st.segmented_control("Explain against", choices, default=choices[0], key="desk_pnl_against",
+                                           help="Previous run: change the inputs (tomorrow's curves, spreads...) and run again. "
+                                                "Sample next day: one day later, curves +3 bp, counterparty spreads +5%, vols +2%.")
+            if against == "Sample next day":
+                ref, cur = key, json.dumps(sample_next_day(config), sort_keys=True)
+            else:
+                ref, cur = prev, key
+            if st.button("Explain", type="primary", icon=":material/waterfall_chart:", key="desk_pnl_go",
+                         help="About seven XVA revaluations: under a minute at the standard precision."):
+                with st.spinner("Revaluing one input at a time..."):
+                    ss.desk_pnl = (ref, cur, pnl_cached(ref, cur, stamp))
+            if ss.get("desk_pnl") and ss.desk_pnl[:2] == (ref, cur):
+                pnl = ss.desk_pnl[2]
+                steps = pnl.iloc[1:-2]
+                c = st.columns(3)
+                c[0].metric("CVA, reference", money(pnl["CVA"].iloc[0]))
+                c[1].metric("CVA, current", money(pnl["CVA"].iloc[-1]), money(pnl["CVA"].iloc[-2]), delta_color="inverse")
+                main = steps.loc[steps["CVA"].abs().idxmax()]
+                c[2].metric("Main driver", main["step"], money(main["CVA"]), delta_color="inverse")
+                st.markdown("**CVA change by step (EUR)**")
+                st.bar_chart(steps.set_index("step")["CVA"], color=BLUE, horizontal=True, sort=False)
+                show(pnl)
+                if abs(steps["CVA"].iloc[-1]) > 0:
+                    st.warning("The two runs differ in paths, seed or grid step: part of the change is Monte Carlo noise.")
+        with tab[2]:
             im = r["im"]
             st.caption(IM_LABEL + ". From the trades and the positions outside the trade list, with how far the estimate can go.")
             c = st.columns(4)
@@ -271,27 +307,27 @@ else:
             st.markdown(f"**CRIF-style sensitivities** ({len(im['crif'])} lines). Margin rebuilt from them: {money(im['crif margin'])}.")
             show(im["crif"], 2)
             code_button("margin", config, r)
-        with tab[2]:
+        with tab[3]:
             k = r["capital"]
             for c, name in zip(st.columns(4), ["EAD", "BA-CVA capital (reduced)", "Total capital", "Accounting CVA"]):
                 c.metric(name, money(k[name]))
             show(pd.DataFrame({"measure": list(k), "value": [float(v) for v in k.values()]}))
             st.caption("SA-CCR for a single EUR hedging set (CRE52) and reduced BA-CVA with one counterparty (MAR50): a regulatory charge, not a price.")
             code_button("capital", config, r)
-        with tab[3]:
+        with tab[4]:
             if stress_df is None:
                 st.info("Not run. Tick the stress test in step 3 to add it.")
             else:
                 show(stress_df)
                 code_button("stress", config, stress_df, {"scenarios": json.loads(done["scenarios"])})
-        with tab[4]:
+        with tab[5]:
             if sens_df is None:
                 st.info("Not run. Tick the sensitivities in step 3 to add them.")
             else:
                 st.caption("Change in each adjustment for +1 bp on each pillar and on all, then +1% of the vols, in EUR.")
                 show(sens_df, 1)
                 code_button("sensitivities", config, sens_df, {"paths": done["sens"]})
-        with tab[5]:
+        with tab[6]:
             show(r["validation"])
             for check in r["checks"]:
                 st.warning(check)

@@ -48,3 +48,13 @@ def test_exports(walk):
     assert not exceptions
     assert {"Results workbook (Excel)", "One-page report (HTML, print to PDF)", "CRIF-style file (CSV)",
             "Inputs of this run (Excel)", "Python code of the whole run"} <= set(labels)
+
+
+def test_public_entry_opens_on_the_desk_and_keeps_both_tabs_apart():
+    at = AppTest.from_file(str(Path(__file__).parents[1] / "app.py"), default_timeout=600).run()
+    assert not at.exception
+    button(at, "Use the demo data instead").click().run()
+    at.switch_page("app_workstation.py").run()  # same session: the two pages must not read each other's state
+    assert not at.exception
+    at.switch_page("app_enterprise.py").run()
+    assert not at.exception and button(at, "Next: check")

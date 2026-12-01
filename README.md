@@ -25,14 +25,15 @@ sensitivities, a CRIF-style sensitivities export, and ten controls recomputed on
 
 ## Demo (`app.py`)
 
-Online: https://xva-calculator-dwrrvgykssdappmhxqokdqu.streamlit.app/ (first load ~1 min if the app was asleep). Locally:
+Online: https://xva-calculator-dwrrvgykssdappmhxqokdqu.streamlit.app/ (first load ~1 min if the app was asleep).
+It opens on the **Desk**, the guided five-step version [described below](#desk-version-for-in-house-use-app_enterprisepy-lancerbat): press *Use the demo data*, then follow the steps. The **Workstation** tab at the top holds every page and input of the full calculator (`app_workstation.py`). Locally:
 
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Type your inputs or upload a file, then press Run. Everything is computed live (20 to 25 s for 10,000 paths on a PC,
+In the Workstation, type your inputs or upload a file, then press Run. Everything is computed live (20 to 25 s for 10,000 paths on a PC,
 then cached). The inputs stay editable and a changed input never overwrites the results on screen until you press Run.
 
 | Page | What it does |
@@ -72,7 +73,7 @@ AI-assisted review of the maths and market conventions: [`REVIEW.md`](REVIEW.md)
 
 ## Desk version for in-house use (`app_enterprise.py`, `lancer.bat`)
 
-A guided version of the same engine for a risk team: five steps that open in order, and every result can be
+A guided version of the same engine for a risk team, and the first page of the online demo: five steps that open in order, and every result can be
 re-run outside the app.
 
 | Step | What it does |

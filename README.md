@@ -69,6 +69,7 @@ then cached). The inputs stay editable and a changed input never overwrites the 
 | Capital | SA-CCR EAD, SCVA and reduced BA-CVA by sector and credit quality, next to the accounting CVA; capital profile and KVA |
 | Stress | Editable scenarios (rates, vols, counterparty and bank spreads), full revaluation on the same draws |
 | P&L explain | Desk: why each adjustment moved since the previous run (or a sample next day), step by step: time decay, rates, vols, credit, trades and CSA. One input swapped at a time on the same draws, so the steps add up exactly |
+| Counterparties | Desk: XVA of a book of netting sets, each on its own credit curve. A quoted 5Y CDS sets the level; without one, a proxy spread by rating × sector × region (intersection method, CRR art. 383, grid in `market/cds_proxy.yaml`, synthetic). Optional `counterparties` sheet, else a four-counterparty demo book |
 | Controls | Eight checks recomputed on this run, run ID, engine hash, run log of the session |
 | Method | File formats, model, proxies and limitations |
 
@@ -350,7 +351,7 @@ pip install -e .[test]
 pytest
 ```
 
-174 tests, about 2.5 min on a PC plus about 10 min for the desk version (its code zips each run a full simulation):
+183 tests, about 2.5 min on a PC plus about 10 min for the desk version (its code zips each run a full simulation):
 - HW1F: martingale `E[D] = P(0, t)`, moments of `x` and `∫x`, forward ZC consistency, ZC option and
   Jamshidian swaption against QuantLib 1.44, Jamshidian against Monte Carlo in multi-curve, parity,
   Q and P calibrations recovering a known σ, project 09 adapter.

@@ -39,7 +39,7 @@ def test_results_carry_their_python_code(walk):
     exceptions, metrics, codes, tabs = walk["results"]
     assert not exceptions
     assert metrics[:3] == ["Mark-to-market", "Total XVA", "Adjusted value"] and "Initial margin, central" in metrics
-    assert tabs == ["XVA", "P&L explain", "Initial margin", "Capital", "Stress", "Sensitivities", "Controls"]
+    assert tabs == ["XVA", "P&L explain", "Counterparties", "Initial margin", "Capital", "Stress", "Sensitivities", "Controls"]
     assert codes.count("Download the Python code") == 4  # XVA, margin, capital, stress (sensitivities not ticked)
 
 

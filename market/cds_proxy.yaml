@@ -1,0 +1,25 @@
+# CDS proxy grid for counterparties without a liquid CDS: spread = rating curve × sector factor × region factor,
+# the intersection method of the EBA RTS on proxy spreads (CRR art. 383) in its simplest, multiplicative form.
+# SYNTHETIC: orders of magnitude only. The BBB curve is the demo counterparty's curve of spreads.yaml, so a BBB
+# industrial in Europe quoted at 130 bp at 5Y gets exactly that curve. A desk calibrates these on its CDS universe.
+source: synthetic
+date: 2026-12-01
+tenors: [1, 3, 5, 7, 10]
+ratings:  # par spreads in bp, investment grade upward sloping, distressed inverted
+  AAA: [15, 20, 25, 30, 35]
+  AA: [25, 32, 40, 47, 55]
+  A: [45, 55, 65, 75, 85]
+  BBB: [90, 110, 130, 145, 160]
+  BB: [200, 240, 270, 290, 305]
+  B: [400, 450, 480, 500, 510]
+  CCC: [900, 880, 850, 820, 800]
+sector:  # the sectors of the BA-CVA buckets used elsewhere in the app
+  sovereign: 0.70
+  financial: 1.15
+  industrial: 1.00
+  other: 1.10
+region:
+  europe: 1.00
+  north america: 0.95
+  asia: 1.15
+  other: 1.30

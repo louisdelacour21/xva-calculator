@@ -16,8 +16,9 @@ from .exposure import exposure, grid
 from .hw1f import HW1F, calibrate_q, hw_normal_vol
 from .crif import crif, crif_margin, explain
 from .initial_margin import backtest, data_levels, im_profile, ladder, moves, synthetic_im
-from .inputs import InputError, excel
+from .inputs import InputError, build_config, excel, tidy
 from .market import Market, ZeroCurve
+from .proxy import credit_curve
 from .products import cube_mtm, par_rate, swap, value
 from .risk import RW_MAR50, ba_cva_reduced, capital_profile, cs01, effective_maturity, rate_shock, sa_ccr, scva, sensitivities
 from .validation import full_history, live_checks
@@ -248,6 +249,41 @@ def _xva_only(cfg: dict) -> dict:
     expo = exposure(cube_mtm(trades, model, market, sim).sum(-1), sim["D"], ctx["t"], ctx["base"], V0, ctx["csa"], cfg["pfe_level"])
     x = adjustments(expo, _credit(cfg, market.estr), V0)
     return {k: x[k][0] for k in ADJUSTMENTS} | {"Total XVA": V0 - x["Adjusted value"][0]}
+
+
+def counterparty_book(tables: dict, settings: dict) -> pd.DataFrame:
+    """XVA per counterparty: each netting set on its own credit curve (quoted 5Y CDS or proxy), same market and CSA."""
+    rows, errors = [], []
+    book = tidy("counterparties", tables["counterparties"], errors)
+    if book.empty and not errors:
+        errors.append("counterparties: add one row per netting set")
+    for i, c in enumerate(book.itertuples(index=False), 1):
+        name = c.netting_set
+        try:
+            if not name:
+                raise ValueError("netting_set is blank")
+            tenors, bp, source = credit_curve(c.rating, c.sector, c.region, None if np.isnan(c.cds_5y_bp) else c.cds_5y_bp)
+            cfg = build_config(tables, settings, name)
+        except ValueError as e:
+            errors.append(f"counterparties row {i}: {e}")
+            continue
+        except InputError as e:
+            errors += [f"{name}: {m}" for m in e.errors]
+            continue
+        cr = cfg["credit"]
+        cr["counterparty_bp"] = np.interp(cr["tenors"], tenors, bp).tolist()
+        if not np.isnan(c.recovery_pct):
+            cr["counterparty_R"] = c.recovery_pct / 100
+        x = _xva_only(cfg)
+        rows.append({"Counterparty": name, "Rating": c.rating, "Sector": c.sector, "Region": c.region,
+                     "Credit curve": source, "5Y spread (bp)": float(np.interp(5.0, tenors, bp)),
+                     "Trades": len(cfg["trades"])} | x)
+    if errors:
+        raise InputError(errors)
+    df = pd.DataFrame(rows).sort_values("CVA", ascending=False, key=abs, ignore_index=True)
+    total = df[["Trades", *ADJUSTMENTS, "Total XVA"]].sum()
+    df["Share of CVA (%)"] = 100 * df["CVA"] / total["CVA"] if total["CVA"] else np.nan
+    return pd.concat([df, pd.DataFrame([{"Counterparty": "Total", **total, "Share of CVA (%)": 100.0}])], ignore_index=True)
 
 
 def roll(trades: list, years: float) -> list:

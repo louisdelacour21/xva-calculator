@@ -1,6 +1,6 @@
 """XVA desk: the same engine as app_workstation.py in five guided steps, Excel in, results and the Python behind each one out.
 
-  lancer.bat          (or: streamlit run app_enterprise.py)
+  launch.bat          (or: streamlit run app_enterprise.py)
 Started this way, everything runs on this computer: no data leaves it."""
 import json
 import sys
@@ -130,7 +130,7 @@ if ss.step == 0:
                                    key=f"files_{ss.uploads}")
         if ONLINE:
             st.caption("Public demo on a shared free server: files are read in memory and never stored. "
-                       "For a confidential book, run lancer.bat on your own computer.")
+                       "For a confidential book, run launch.bat on your own computer.")
     if uploads:
         try:
             tables, settings, notes = load_files([(f.name, f.getvalue()) for f in uploads])
@@ -249,6 +249,12 @@ else:
             c[0].metric("MVA (central)", money(r["im"]["mva"]["central"]))
             c[1].metric("KVA", money(r["kva"]["value"]))
             c[2].metric("XVA including MVA and KVA", money(full_stack(r)))
+            st.info(f"**In plain words.** The risk-free value of these trades is {money(r['V0'])}. "
+                    f"The bank expects to lose {money(x['CVA'][0])} if the counterparty defaults (CVA), "
+                    f"and its own default risk is worth {money(x['DVA'][0])} to it (DVA). "
+                    f"Funding the uncollateralised part costs {money(x['FCA'][0] - x['FBA'][0])} net (FCA − FBA). "
+                    f"All in, the trades are worth {money(x['Adjusted value'][0])} to the bank: that is what a trader "
+                    "charges for or reserves.", icon=":material/lightbulb:")
             st.markdown("**Exposure profiles (EUR)**")
             st.line_chart(r["profiles"], color=[BLUE, "#BA0C2F", NAVY, PALE][:len(r["profiles"].columns)])
             st.markdown("**Per trade**")

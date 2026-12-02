@@ -36,9 +36,9 @@ def _rebootstrap(credit: Credit, P) -> Credit:
     return Credit(rb(credit.counterparty), rb(credit.bank), credit.sF)
 
 
-def revalue(market, quotes, trades, base, t, n, seed, credit, csa, a=0.03, sigma=None) -> dict:
+def revalue(market, quotes, trades, base, t, n, seed, credit, csa, a=0.03, sigma=None, today=None) -> dict:
     """Full chain: Q calibration (or σ given), simulation (fixed seed), cube, exposure, contributions per path."""
-    model = HW1F(a, sigma, market.estr) if sigma else calibrate_q(market.estr, market.euribor6m, quotes, a)[0]
+    model = HW1F(a, sigma, market.estr) if sigma else calibrate_q(market.estr, market.euribor6m, quotes, a, today)[0]
     sim = model.simulate(t, n, seed=seed)
     cube = cube_mtm(trades, model, market, sim)
     V0 = value(trades, model, market, 0.0, 0.0, 1.0)[0].sum()
@@ -51,10 +51,10 @@ def _central(up: dict, down: dict) -> dict:
 
 
 def sensitivities(trades, market, quotes, credit, csa=None, n=10_000, seed=0, h=1e-4, dvol=0.01,
-                  a=0.03, sigma=None, step=1 / 12) -> dict:
+                  a=0.03, sigma=None, step=1 / 12, today=None) -> dict:
     """{bump: {adjustment: (sensitivity, SE)}} for +1 bp per pillar and parallel, and +1% of vols (or of σ if given)."""
     base, t = grid(trades, mpors=(csa["mpor"],) if csa else (), step=step)
-    rev = lambda m, c, s=sigma: revalue(m, c, trades, base, t, n, seed, credit, csa, a, s)
+    rev = lambda m, c, s=sigma: revalue(m, c, trades, base, t, n, seed, credit, csa, a, s, today)
     shocks = {f"delta {p:g}Y": triangle(k) for k, p in enumerate(PILLARS)}
     shocks["delta parallel"] = np.ones_like
     out = {name: _central(rev(rate_shock(market, f, h), quotes), rev(rate_shock(market, f, -h), quotes))

@@ -6,6 +6,7 @@ import numpy as np
 from scipy.optimize import brentq, least_squares
 from scipy.stats import norm
 
+from .dates import year_grid
 from .market import Curve
 
 
@@ -78,50 +79,59 @@ class HW1F:
         return float(np.dot(coupons, self.zbp(T0, times, X, call=not payer)))
 
 
+def swap_legs(T0: float, tenor: float, fixed_freq: int = 1, float_freq: int = 2, today=None):
+    """(start, floating dates, fixed dates, fixed accruals) in ACT/365F years: a regular grid, or the TARGET2
+    schedule (project 09 rules, dates.py) when today, the valuation date, is given."""
+    if today is None:
+        tk = T0 + np.arange(1, round(tenor * fixed_freq) + 1) / fixed_freq
+        return T0, T0 + np.arange(1, round(tenor * float_freq) + 1) / float_freq, tk, np.full(len(tk), 1 / fixed_freq)
+    start, tk = year_grid(today, T0, tenor, 12 // fixed_freq)
+    return start, year_grid(today, T0, tenor, 12 // float_freq)[1], tk, np.diff(np.r_[start, tk])
+
+
 def swap_coupons(T0: float, tenor: float, K: float, P_act: Curve, P_proj: Curve,
-                 fixed_freq: int = 1, float_freq: int = 2):
+                 fixed_freq: int = 1, float_freq: int = 2, today=None):
     """EURIBOR payer swap starting at T0, written nominal - Σ c_j P(T0, T_j) with a deterministic 6M/€STR basis.
 
     Floating leg: Σ β_i P(T0, T_{i-1}) - P(T0, T_i), β_i = [P6(T_{i-1})/P6(T_i)] / [P(T_{i-1})/P(T_i)].
-    Regular schedules in years (shortcut: no calendar or date adjustment, replace with the project 09 dates
-    at plug-in time). Returns (nominal = β_1, times, coupons).
+    Returns (nominal = β_1, times, coupons).
     """
-    tf = T0 + np.arange(1, round(tenor * float_freq) + 1) / float_freq
-    tk = T0 + np.arange(1, round(tenor * fixed_freq) + 1) / fixed_freq
+    T0, tf, tk, dk = swap_legs(T0, tenor, fixed_freq, float_freq, today)
     prev = np.r_[T0, tf[:-1]]
     beta = (P_proj(prev) / P_proj(tf)) / (P_act(prev) / P_act(tf))
     c = {}
     for i, ti in enumerate(tf):
         c[ti] = c.get(ti, 0.0) + (1.0 if i == len(tf) - 1 else 1.0 - beta[i + 1])
-    for ti in tk:
-        c[ti] = c.get(ti, 0.0) + K / fixed_freq
+    for ti, d in zip(tk, dk):
+        c[ti] = c.get(ti, 0.0) + K * d
     times = np.array(sorted(c))
     return float(beta[0]), times, np.array([c[u] for u in times])
 
 
-def swap_rate(T0: float, tenor: float, P_act: Curve, P_proj: Curve, fixed_freq: int = 1, float_freq: int = 2):
+def swap_rate(T0: float, tenor: float, P_act: Curve, P_proj: Curve, fixed_freq: int = 1, float_freq: int = 2,
+              today=None):
     """(forward swap rate, annuity) seen from 0."""
-    tf = T0 + np.arange(1, round(tenor * float_freq) + 1) / float_freq
-    tk = T0 + np.arange(1, round(tenor * fixed_freq) + 1) / fixed_freq
+    T0, tf, tk, dk = swap_legs(T0, tenor, fixed_freq, float_freq, today)
     prev = np.r_[T0, tf[:-1]]
     flt = np.sum((P_proj(prev) / P_proj(tf) - 1) * P_act(tf))
-    A = np.sum(P_act(tk)) / fixed_freq
+    A = np.sum(dk * P_act(tk))
     return flt / A, A
 
 
-def hw_normal_vol(model: HW1F, T0, tenor, P_proj) -> float:
+def hw_normal_vol(model: HW1F, T0, tenor, P_proj, today=None) -> float:
     """ATM normal vol implied from the HW price: ATM Bachelier price = A·σN·√(T/2π)."""
-    S, A = swap_rate(T0, tenor, model.P0, P_proj)
-    nominal, times, coupons = swap_coupons(T0, tenor, S, model.P0, P_proj)
+    S, A = swap_rate(T0, tenor, model.P0, P_proj, today=today)
+    nominal, times, coupons = swap_coupons(T0, tenor, S, model.P0, P_proj, today=today)
+    T0 = swap_legs(T0, tenor, today=today)[0]  # the option expires when the swap starts
     price = model.jamshidian(T0, times, coupons, nominal=nominal)
     return price / (A * np.sqrt(T0 / (2 * np.pi)))
 
 
-def calibrate_q(P_act: Curve, P_proj: Curve, quotes, a: float = 0.03) -> tuple[HW1F, np.ndarray]:
+def calibrate_q(P_act: Curve, P_proj: Curve, quotes, a: float = 0.03, today=None) -> tuple[HW1F, np.ndarray]:
     """σ fitted in normal vol to the co-terminal ATM swaptions, a fixed. Returns (model, errors in bp)."""
     def errors(p):
         m = HW1F(a, p[0], P_act)
-        return np.array([hw_normal_vol(m, T, n, P_proj) - v for T, n, v in quotes]) * 1e4
+        return np.array([hw_normal_vol(m, T, n, P_proj, today) - v for T, n, v in quotes]) * 1e4
 
     r = least_squares(errors, x0=[0.01], bounds=([1e-5], [0.1]), xtol=1e-14, ftol=1e-14)
     return HW1F(a, r.x[0], P_act), r.fun

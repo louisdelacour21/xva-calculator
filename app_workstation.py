@@ -679,4 +679,4 @@ with tabs["Method"]:
         "historical σ (P measure) instead of implied: CVA −23.5%.\n"
         "- One-factor model: slope risk is nearly invisible (rejected in the point-in-time backtest).\n"
         "- MTA added to the threshold, cash flows during the margin period of risk ignored.\n"
-        "- Dates in ACT/365F years, no business-day calendar. Details in the validation report of the repository.")
+        "- TARGET2 payment dates, accruals in ACT/365F years. Details in the validation report of the repository.")

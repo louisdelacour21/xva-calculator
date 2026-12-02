@@ -8,7 +8,7 @@ import numpy as np
 from .pipeline import IM_LABEL, headline
 
 LIMITS = ("Demo inputs are synthetic unless replaced. Not an accounting or regulatory figure. One-factor rates model: slope risk is nearly invisible. "
-          "Basel figures are simplified (one hedging set, reduced BA-CVA). No business-day calendar. MTA added to the threshold, cash flows during the margin period ignored. "
+          "Basel figures are simplified (one hedging set, reduced BA-CVA). TARGET2 payment dates, ACT/365F accruals. MTA added to the threshold, cash flows during the margin period ignored. "
           f"{IM_LABEL}: delta only, own parameters calibrated on public ECB rates.")
 COLORS = ["#2a78d6", "#eb6834"]
 PAGE = """@page{size:A4;margin:11mm}

@@ -17,6 +17,8 @@ from .initial_margin import LABELS, SOURCE_OWN, SOURCE_USER, load_params
 from .market import ROOT, ecb_latest, swaption_vols
 from .risk import RW_MAR50
 
+BOOK = Path(PORTFOLIO).with_name("book.yaml")
+
 TRADE_COLUMNS = ["name", "type", "side", "notional", "fixed_rate_pct", "start", "tenor", "maturity"]
 SHEETS = {
     "trades": TRADE_COLUMNS + ["last_fixing_pct", "netting_set"],
@@ -27,8 +29,9 @@ SHEETS = {
     "stress": ["scenario", "rates_bp", "vol_mult", "counterparty_spread_mult", "bank_spread_mult"],
     "positions": ["name", "side", "notional", "maturity", "dv01", "netting_set"],
     "im_params": ["vertex", "risk_weight_bp"] + [f"rho_{v}" for v in LABELS],
+    "counterparties": ["netting_set", "rating", "sector", "region", "cds_5y_bp", "recovery_pct"],
 }
-TEXT = {"name", "type", "side", "start", "maturity", "netting_set", "scenario", "vertex"}
+TEXT = {"name", "type", "side", "start", "maturity", "netting_set", "scenario", "vertex", "rating", "sector", "region"}
 ALIASES = {
     "trade": "name", "id": "name", "trade_id": "name", "product": "type", "direction": "side", "nominal": "notional",
     "amount": "notional", "notional_eur": "notional", "k": "fixed_rate_pct", "strike": "fixed_rate_pct",
@@ -65,6 +68,8 @@ README = [
     "positions: positions known only in part, for the initial margin only (never simulated). Each row needs a notional or a dv01 (euros per bp, positive).",
     "   side blank = direction unknown, which gives a range. maturity: years or a date. netting_set blank = every netting set.",
     "im_params: risk weights (bp) and tenor correlations of the synthetic initial margin. Our own calibration on ECB history, not ISDA parameters; a licensed user can paste theirs.",
+    "counterparties: optional, one row per netting set for the book view. rating (AAA to CCC), sector (sovereign, financial, industrial, other),",
+    "   region (Europe, North America, Asia, Other). cds_5y_bp: the quoted 5Y CDS, blank = no liquid CDS, priced on the proxy curve.",
     "settings: setting / value pairs. Amounts in euros, sigma_override_pct blank = calibrate to the vols sheet, valuation_date blank = today.",
 ]
 
@@ -174,8 +179,17 @@ def default_tables() -> dict:
                       {"name": "Broker swap, notional and maturity", "notional": 20e6, "maturity": 4},
                       {"name": "Unknown ticket, notional only", "notional": 10e6}],
         "im_params": load_params(),
+        "counterparties": [],
     }
     return {k: tidy(k, pd.DataFrame(v), []) for k, v in tables.items()}
+
+
+def demo_book() -> dict:
+    """The demo tables with the demo netting set as the first of four counterparties (SYNTHETIC, portfolios/book.yaml)."""
+    t, d = default_tables(), yaml.safe_load(BOOK.read_text(encoding="utf-8"))
+    first = d["counterparties"][0]["netting_set"]
+    trades = pd.concat([t["trades"].assign(netting_set=first), pd.DataFrame(d["trades"])], ignore_index=True)
+    return t | {"trades": tidy("trades", trades, []), "counterparties": tidy("counterparties", pd.DataFrame(d["counterparties"]), [])}
 
 
 def default_settings() -> dict:
@@ -208,11 +222,11 @@ def preset_curves(preset: str, basis_bp: float = 20.0) -> tuple[str, pd.DataFram
 
 def _kind(name: str, df: pd.DataFrame) -> str | None:
     low = Path(name).stem.lower()
-    for table in ["candidates", "trades", "curves", "credit", "vols", "stress", "settings", "positions", "im_params"]:
+    for table in ["counterparties", "candidates", "trades", "curves", "credit", "vols", "stress", "settings", "positions", "im_params"]:
         if table in low:
             return table
     cols = {_column(c) for c in df.columns}
-    for table, mark in [("settings", "setting"), ("stress", "scenario"), ("vols", "vol_bp"), ("curves", "estr_pct"),
+    for table, mark in [("counterparties", "rating"), ("settings", "setting"), ("stress", "scenario"), ("vols", "vol_bp"), ("curves", "estr_pct"),
                         ("credit", "counterparty_spread_bp"), ("im_params", "risk_weight_bp"), ("trades", "fixed_rate_pct"),
                         ("positions", "dv01"), ("trades", "notional")]:
         if mark in cols:
@@ -491,7 +505,7 @@ def _im_params(df: pd.DataFrame, s: dict, errors: list) -> dict | None:
 def build_config(tables: dict, settings: dict, netting_set: str | None = None) -> dict:
     """One JSON-able configuration for pipeline.run, or InputError listing every problem at once."""
     errors, warnings = [], []
-    t = {k: tidy(k, tables[k], errors) for k in SHEETS if k != "stress"}
+    t = {k: tidy(k, tables[k], errors) for k in SHEETS if k not in ("stress", "counterparties")}
     s = _clean_settings(default_settings() | settings, errors)
     today = date.fromisoformat(s["valuation_date"]) if s["valuation_date"] else date.today()
 

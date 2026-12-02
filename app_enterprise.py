@@ -19,9 +19,9 @@ if getattr(sys.modules.get("xva"), "stamp", None) != stamp:  # same purge as app
     import xva
     xva.stamp = stamp
 from xva.bundle import bundle  # noqa: E402
-from xva.inputs import SETTINGS, InputError, build_config, default_settings, default_tables, load_files, parse_stress, workbook  # noqa: E402
+from xva.inputs import SETTINGS, InputError, build_config, default_settings, default_tables, demo_book, load_files, parse_stress, workbook  # noqa: E402
 from xva.onepager import one_pager  # noqa: E402
-from xva.pipeline import IM_LABEL, full_stack, pnl_explain, results_workbook, run, sample_next_day, sensitivity_table, stress_table  # noqa: E402
+from xva.pipeline import IM_LABEL, counterparty_book, full_stack, pnl_explain, results_workbook, run, sample_next_day, sensitivity_table, stress_table  # noqa: E402
 
 NAVY, BLUE, PALE = "#002A68", "#0046AD", "#ABC6EF"
 STEPS = ["Data", "Check", "Run", "Results", "Exports"]
@@ -62,6 +62,11 @@ def pnl_cached(ref: str, cur: str, stamp: int) -> pd.DataFrame:
 @st.cache_data(max_entries=8, show_spinner=False)
 def sens_cached(config: str, n: int, stamp: int) -> pd.DataFrame:
     return sensitivity_table(json.loads(config), n)
+
+
+@st.cache_data(max_entries=4, show_spinner=False)
+def book_cached(tables: dict, settings: dict, stamp: int) -> pd.DataFrame:
+    return counterparty_book(tables, settings)
 
 
 def money(v: float) -> str:
@@ -243,7 +248,7 @@ else:
 
     if ss.step == 3:
         x = r["xva"]
-        tab = st.tabs(["XVA", "P&L explain", "Initial margin", "Capital", "Stress", "Sensitivities", "Controls"])
+        tab = st.tabs(["XVA", "P&L explain", "Counterparties", "Initial margin", "Capital", "Stress", "Sensitivities", "Controls"])
         with tab[0]:
             c = st.columns(3)
             c[0].metric("Mark-to-market", money(r["V0"]))
@@ -297,6 +302,36 @@ else:
                 if abs(steps["CVA"].iloc[-1]) > 0:
                     st.warning("The two runs differ in paths, seed or grid step: part of the change is Monte Carlo noise.")
         with tab[2]:
+            own = len(ss.desk_tables["counterparties"]) > 0
+            book = ss.desk_tables if own else demo_book()
+            st.caption("XVA per counterparty, each netting set on its own credit curve: its quoted 5Y CDS when it has one, "
+                       "else a proxy spread by rating × sector × region (the intersection method of CRR art. 383). "
+                       "Same market, vols and CSA for all. The other tabs use the credit table of your inputs.")
+            if not own:
+                st.info("Your inputs have no counterparties sheet: this is a SYNTHETIC demo book of four counterparties. "
+                        "Add the sheet (netting_set, rating, sector, region, cds_5y_bp, recovery_pct) to price your own.",
+                        icon=":material/info:")
+            if st.button("Price the book", type="primary", icon=":material/groups:", key="desk_book_go",
+                         help="One XVA run per counterparty at the precision of the last run."):
+                try:
+                    with st.spinner("Pricing each counterparty..."):
+                        ss.desk_book = (ss.run_id, own, book_cached(book, ss.desk_settings, stamp))
+                except InputError as e:
+                    errors_box(e.errors, "The counterparties cannot be priced:")
+            if ss.get("desk_book") and ss.desk_book[:2] == (ss.run_id, own):
+                df = ss.desk_book[2]
+                each, total = df.iloc[:-1], df.iloc[-1]
+                c = st.columns(3)
+                c[0].metric("CVA, whole book", money(total["CVA"]))
+                c[1].metric("Total XVA, whole book", money(total["Total XVA"]))
+                c[2].metric("Largest CVA", each["Counterparty"].iloc[0], f"{each['Share of CVA (%)'].iloc[0]:.0f}% of the book",
+                            delta_color="off")
+                st.markdown("**CVA by counterparty (EUR)**")
+                st.bar_chart(each.set_index("Counterparty")["CVA"], color=BLUE, horizontal=True, sort=False)
+                show(df)
+                st.caption("Proxy grid SYNTHETIC (market/cds_proxy.yaml): a desk calibrates it on its own CDS universe. "
+                           "No netting across counterparties: the book CVA is the sum.")
+        with tab[3]:
             im = r["im"]
             st.caption(IM_LABEL + ". From the trades and the positions outside the trade list, with how far the estimate can go.")
             c = st.columns(4)
@@ -307,27 +342,27 @@ else:
             st.markdown(f"**CRIF-style sensitivities** ({len(im['crif'])} lines). Margin rebuilt from them: {money(im['crif margin'])}.")
             show(im["crif"], 2)
             code_button("margin", config, r)
-        with tab[3]:
+        with tab[4]:
             k = r["capital"]
             for c, name in zip(st.columns(4), ["EAD", "BA-CVA capital (reduced)", "Total capital", "Accounting CVA"]):
                 c.metric(name, money(k[name]))
             show(pd.DataFrame({"measure": list(k), "value": [float(v) for v in k.values()]}))
             st.caption("SA-CCR for a single EUR hedging set (CRE52) and reduced BA-CVA with one counterparty (MAR50): a regulatory charge, not a price.")
             code_button("capital", config, r)
-        with tab[4]:
+        with tab[5]:
             if stress_df is None:
                 st.info("Not run. Tick the stress test in step 3 to add it.")
             else:
                 show(stress_df)
                 code_button("stress", config, stress_df, {"scenarios": json.loads(done["scenarios"])})
-        with tab[5]:
+        with tab[6]:
             if sens_df is None:
                 st.info("Not run. Tick the sensitivities in step 3 to add them.")
             else:
                 st.caption("Change in each adjustment for +1 bp on each pillar and on all, then +1% of the vols, in EUR.")
                 show(sens_df, 1)
                 code_button("sensitivities", config, sens_df, {"paths": done["sens"]})
-        with tab[6]:
+        with tab[7]:
             show(r["validation"])
             for check in r["checks"]:
                 st.warning(check)

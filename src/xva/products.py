@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+from .dates import year_grid
 from .hw1f import HW1F
 from .market import Market
 
@@ -40,13 +41,18 @@ class Trade:
 def schedule(start: float, T: float, freq: int) -> np.ndarray:
     """Payment dates rolled backward from maturity; the broken period comes first, merged if under 5% of a period
     (a calendar 10-year trade is 10.008 ACT/365F years: no 3-day coupon).
-    shortcut: dates in ACT/365F years, no business-day calendar, take them from project 09 for real confirmations."""
+    Regular grid in ACT/365F years, for trades without a valuation date; swap(today=...) uses TARGET2 dates."""
     n = max(int(np.ceil((T - start) * freq - 0.05)), 1)
     return np.round(T - np.arange(n)[::-1] / freq, 12)
 
 
-def swap(name, type, side, nominal, K, start, tenor, last_fixing=None) -> Trade:
-    """Annual fixed leg; semi-annual (IRS) or annual (OIS) floating leg. start < 0: seasoned trade."""
+def swap(name, type, side, nominal, K, start, tenor, last_fixing=None, today=None) -> Trade:
+    """Annual fixed leg; semi-annual (IRS) or annual (OIS) floating leg. start < 0: seasoned trade.
+    today (a date): payment dates on TARGET2 business days, modified following, rolled backward from maturity."""
+    if today is not None:
+        s, fixed = year_grid(today, start, tenor, 12)
+        return Trade(name, type, side, nominal, K, s, fixed, year_grid(today, start, tenor, 6 if type == "irs" else 12)[1],
+                     last_fixing)
     start, T = round(start, 12), round(start + tenor, 12)
     return Trade(name, type, side, nominal, K, start, schedule(start, T, 1),
                  schedule(start, T, 2 if type == "irs" else 1), last_fixing)

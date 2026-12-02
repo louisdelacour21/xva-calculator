@@ -6,7 +6,7 @@ import json
 import os
 import time
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -16,8 +16,9 @@ from .exposure import exposure, grid
 from .hw1f import HW1F, calibrate_q, hw_normal_vol
 from .crif import crif, crif_margin, explain
 from .initial_margin import backtest, data_levels, im_profile, ladder, moves, synthetic_im
-from .inputs import InputError, excel
+from .inputs import InputError, build_config, excel, tidy
 from .market import Market, ZeroCurve
+from .proxy import credit_curve
 from .products import cube_mtm, par_rate, swap, value
 from .risk import RW_MAR50, ba_cva_reduced, capital_profile, cs01, effective_maturity, rate_shock, sa_ccr, scva, sensitivities
 from .validation import full_history, live_checks
@@ -46,15 +47,22 @@ def _credit(cfg, P, counterparty=1.0, bank=1.0) -> Credit:
                   survival("bank", c["bank_bp"], c["bank_R"], bank), c["funding"])
 
 
-def _model(market, quotes, a, sigma) -> HW1F:
+def _model(market, quotes, a, sigma, today) -> HW1F:
     try:
-        return HW1F(a, sigma, market.estr) if sigma else calibrate_q(market.estr, market.euribor6m, quotes, a)[0]
+        return HW1F(a, sigma, market.estr) if sigma else calibrate_q(market.estr, market.euribor6m, quotes, a, today)[0]
     except ValueError as e:
         raise InputError(f"model: the calibration failed on these curves and vols ({e})") from None
 
 
-def _trade(q, model, market):
-    t = swap(q["name"], q["type"], q["side"], q["nominal"], q["K"] or 0.0, q["start"], q["tenor"], q["last_fixing"])
+def _day(cfg) -> date:
+    return date.fromisoformat(cfg["valuation_date"])
+
+
+def _trade(q, model, market, today):
+    try:
+        t = swap(q["name"], q["type"], q["side"], q["nominal"], q["K"] or 0.0, q["start"], q["tenor"], q["last_fixing"], today)
+    except ValueError as e:
+        raise InputError(f"trade {q['name']}: {e}") from None
     return replace(t, K=par_rate(t, model, market)[0]) if q["K"] is None else t
 
 
@@ -72,9 +80,9 @@ def _setup(cfg) -> dict:
     """Everything shared by the run and the stress test: same grid and same seed, hence the same draws."""
     market = _market(cfg)
     quotes = [tuple(q) for q in cfg["vols"]]
-    model = _model(market, quotes, cfg["a"], cfg["sigma"])
-    trades = [_trade(q, model, market) for q in cfg["trades"]]
-    candidates = [_trade(q, model, market) for q in cfg["candidates"]]
+    model = _model(market, quotes, cfg["a"], cfg["sigma"], _day(cfg))
+    trades = [_trade(q, model, market, _day(cfg)) for q in cfg["trades"]]
+    candidates = [_trade(q, model, market, _day(cfg)) for q in cfg["candidates"]]
     csa = cfg["csa"]
     base, t = grid(trades + candidates, mpors=(csa["mpor"],) if csa else (), step=cfg["step"])
     return {"market": market, "quotes": quotes, "model": model, "trades": trades, "candidates": candidates,
@@ -191,7 +199,7 @@ def run(cfg: dict) -> dict:
     table, diversification = _trade_table(ctx, cube, sim, V, V0s, credit, xva["CVA"][0])
 
     fit = pd.DataFrame([{"expiry": e, "tenor": n, "market (bp)": v * 1e4,
-                         "model (bp)": hw_normal_vol(model, e, n, market.euribor6m) * 1e4} for e, n, v in ctx["quotes"]])
+                         "model (bp)": hw_normal_vol(model, e, n, market.euribor6m, _day(cfg)) * 1e4} for e, n, v in ctx["quotes"]])
     if len(fit):
         fit["error (bp)"] = fit["model (bp)"] - fit["market (bp)"]
 
@@ -250,6 +258,41 @@ def _xva_only(cfg: dict) -> dict:
     return {k: x[k][0] for k in ADJUSTMENTS} | {"Total XVA": V0 - x["Adjusted value"][0]}
 
 
+def counterparty_book(tables: dict, settings: dict) -> pd.DataFrame:
+    """XVA per counterparty: each netting set on its own credit curve (quoted 5Y CDS or proxy), same market and CSA."""
+    rows, errors = [], []
+    book = tidy("counterparties", tables["counterparties"], errors)
+    if book.empty and not errors:
+        errors.append("counterparties: add one row per netting set")
+    for i, c in enumerate(book.itertuples(index=False), 1):
+        name = c.netting_set
+        try:
+            if not name:
+                raise ValueError("netting_set is blank")
+            tenors, bp, source = credit_curve(c.rating, c.sector, c.region, None if np.isnan(c.cds_5y_bp) else c.cds_5y_bp)
+            cfg = build_config(tables, settings, name)
+        except ValueError as e:
+            errors.append(f"counterparties row {i}: {e}")
+            continue
+        except InputError as e:
+            errors += [f"{name}: {m}" for m in e.errors]
+            continue
+        cr = cfg["credit"]
+        cr["counterparty_bp"] = np.interp(cr["tenors"], tenors, bp).tolist()
+        if not np.isnan(c.recovery_pct):
+            cr["counterparty_R"] = c.recovery_pct / 100
+        x = _xva_only(cfg)
+        rows.append({"Counterparty": name, "Rating": c.rating, "Sector": c.sector, "Region": c.region,
+                     "Credit curve": source, "5Y spread (bp)": float(np.interp(5.0, tenors, bp)),
+                     "Trades": len(cfg["trades"])} | x)
+    if errors:
+        raise InputError(errors)
+    df = pd.DataFrame(rows).sort_values("CVA", ascending=False, key=abs, ignore_index=True)
+    total = df[["Trades", *ADJUSTMENTS, "Total XVA"]].sum()
+    df["Share of CVA (%)"] = 100 * df["CVA"] / total["CVA"] if total["CVA"] else np.nan
+    return pd.concat([df, pd.DataFrame([{"Counterparty": "Total", **total, "Share of CVA (%)": 100.0}])], ignore_index=True)
+
+
 def roll(trades: list, years: float) -> list:
     """The same trades seen `years` later: start and maturity move closer, matured ones drop out.
     shortcut: a coupon that resets during the roll keeps last_fixing (or today's rate if none), fine for a day, not for months."""
@@ -299,11 +342,11 @@ def sensitivity_table(cfg: dict, n: int) -> pd.DataFrame:
     """Deltas per pillar and vega at n paths, with standard errors. Slow: on demand only."""
     market = _market(cfg)
     quotes = [tuple(q) for q in cfg["vols"]]
-    model = _model(market, quotes, cfg["a"], cfg["sigma"])
-    trades = [_trade(q, model, market) for q in cfg["trades"]]
+    model = _model(market, quotes, cfg["a"], cfg["sigma"], _day(cfg))
+    trades = [_trade(q, model, market, _day(cfg)) for q in cfg["trades"]]
     _memory(n, len(grid(trades, mpors=(cfg["csa"]["mpor"],) if cfg["csa"] else (), step=cfg["step"])[1]), len(trades))
     out = sensitivities(trades, market, quotes, _credit(cfg, market.estr), cfg["csa"], n=n, seed=cfg["seed"],
-                        a=cfg["a"], sigma=cfg["sigma"], step=cfg["step"])
+                        a=cfg["a"], sigma=cfg["sigma"], step=cfg["step"], today=_day(cfg))
     rows = []
     for bump, d in out.items():
         row = {"bump": bump}
@@ -322,7 +365,7 @@ def stress_table(cfg: dict, scenarios: list) -> pd.DataFrame:
         market = rate_shock(ctx["market"], np.ones_like, sc["rates_bp"] * 1e-4)
         quotes = [(e, n, v * sc["vol"]) for e, n, v in ctx["quotes"]]
         try:
-            model = _model(market, quotes, cfg["a"], cfg["sigma"] * sc["vol"] if cfg["sigma"] else None)
+            model = _model(market, quotes, cfg["a"], cfg["sigma"] * sc["vol"] if cfg["sigma"] else None, _day(cfg))
             credit = _credit(cfg, market.estr, sc["counterparty"], sc["bank"])
         except InputError as e:
             raise InputError(f"stress, {sc['name']}: {e}") from None

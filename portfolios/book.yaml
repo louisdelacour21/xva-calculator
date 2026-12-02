@@ -1,0 +1,14 @@
+# SYNTHETIC book of four fictitious counterparties for the Counterparties tab of the Desk.
+# Counterparty A is the demo netting set (portfolios/demo.yaml): BBB industrial in Europe quoted at 130 bp at 5Y,
+# which gives exactly the credit table of the other tabs. B and D have no liquid CDS and are priced on the proxy.
+counterparties:
+  - {netting_set: Counterparty A, rating: BBB, sector: industrial, region: Europe, cds_5y_bp: 130, recovery_pct: 40}
+  - {netting_set: Counterparty B, rating: BB, sector: industrial, region: North America, recovery_pct: 40}
+  - {netting_set: Counterparty C, rating: A, sector: financial, region: Europe, cds_5y_bp: 75, recovery_pct: 40}
+  - {netting_set: Counterparty D, rating: BBB, sector: other, region: Asia, recovery_pct: 40}
+trades:
+  - {name: B-IRS-01, type: irs, side: payer, notional: 60000000, fixed_rate_pct: 2.40, start: 0, tenor: 7, netting_set: Counterparty B}
+  - {name: B-IRS-02, type: irs, side: payer, notional: 25000000, fixed_rate_pct: 2.55, start: 1, tenor: 5, netting_set: Counterparty B}
+  - {name: C-IRS-01, type: irs, side: receiver, notional: 150000000, fixed_rate_pct: 2.60, start: 0, tenor: 10, netting_set: Counterparty C}
+  - {name: C-OIS-01, type: ois, side: payer, notional: 100000000, fixed_rate_pct: 2.45, start: 0, tenor: 3, netting_set: Counterparty C}
+  - {name: D-IRS-01, type: irs, side: receiver, notional: 40000000, fixed_rate_pct: 2.80, start: 0, tenor: 5, netting_set: Counterparty D}

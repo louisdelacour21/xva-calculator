@@ -10,11 +10,11 @@ Load the trades, curves, credit spreads and collateral agreement (CSA) from Exce
 scenarios and returns the CVA, DVA, FVA, MVA and KVA. It adds the regulatory capital (SA-CCR, BA-CVA), sensitivities,
 stress tests and the extra cost of a new trade. Each result comes with the Python code that reproduces it.
 
-**Key figures** (demo book: 7 EUR swaps with a CSA, 10,000 paths):
+**Key figures** (demo book: 7 EUR swaps with a CSA, 10,000 paths, valuation date 2 December 2026):
 
 | Mark-to-market | CVA | DVA | FCA | FBA | Total XVA |
 |---|---|---|---|---|---|
-| 5.09 M€ | 446.3 k€ ± 1.3 | 159.5 k€ | 272.8 k€ | 23.5 k€ | 536.1 k€ |
+| 5.09 M€ | 453.0 k€ ± 1.4 | 160.5 k€ | 276.3 k€ | 23.4 k€ | 545.4 k€ |
 
 **How it is checked.**
 - Swaps are compared with QuantLib (< 1e-10 of notional) and CDS spreads too (< 0.1 bp).
@@ -36,7 +36,7 @@ Built by [louisdelacour21](https://louisdelacour21.github.io/).
 |---|------|--------|
 | 1 | Repo, curve interface, HW1F, exact simulation | done (flat curves until project 09) |
 | 2 | Jamshidian, Q calibration, P comparison | done |
-| — | Plug in the project 09 curves | done in the app, as a snapshot (`market/curves_09.csv`); TARGET2 schedules still to do |
+| — | Plug in the project 09 curves | done in the app, as a snapshot (`market/curves_09.csv`), with the TARGET2 schedules of 09 |
 | 3 | Vectorised 6M IRS / OIS; grid, netting, CSA, metrics | done |
 | 4 | Credit, CVA/DVA/FVA, incremental | done |
 | 5 | CRN sensitivities, SA-CCR, BA-CVA | done |
@@ -132,8 +132,9 @@ A `Market` object carries two curves, `estr` (discounting) and `euribor6m` (proj
   reconstructed quotes, so the online demo does not need the `ratecurves` package.
 - `from_curve_09(curve)` wraps a `Curve` / `CurveHW` from `ratecurves` (method `P(date)`) for a direct plug-in:
   `Market(from_curve_09(estr), from_curve_09(euribor6m))`.
-- Left to do: replace the regular year-fraction schedules in `swap_coupons` with the TARGET2 dates from 09
-  (marked `shortcut:` in the code).
+- Schedules: with a valuation date, payment dates follow the project 09 rules (`src/xva/dates.py`): TARGET2
+  business days, modified following, rolled backward from maturity, checked against QuantLib. Fixed coupons
+  use the actual accruals between those dates. Without a date (library calls), the regular grid is kept.
 
 ## Hull-White 1F (`src/xva/hw1f.py`)
 
@@ -161,7 +162,7 @@ synthetic, so the size of this gap illustrates the method; it is not a measured 
   (error caught by the martingale test).
 - Day counts: every accrual is in ACT/365F years (market: ACT/360 on €STR OIS, 30/360 on the IRS fixed leg, ACT/360
   on CDS premiums). A market rate typed as the fixed rate is read 1.4% (relative) too high; trades struck at the
-  model's par rate are not affected. To be lifted with the TARGET2 schedules.
+  model's par rate are not affected. Payment dates are TARGET2 business days, the day count stays ACT/365F.
 - Seasoned trades: the coupon running at the valuation date comes from `last_fixing_pct` (the EURIBOR fixing, or the
   annualised €STR accrued so far), then the remaining cash flows are valued as usual.
 
